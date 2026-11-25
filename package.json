@@ -4,7 +4,11 @@
   "private": true,
   "type": "module",
   "engines": { "node": ">=22" },
-  "scripts": { "build": "node scripts/build.mjs", "check": "node --check netlify/functions/api.mjs && node --check web/app.js && node --check web/auth.js" },
+  "scripts": {
+    "dev": "npm run build && node --env-file-if-exists=.env scripts/dev.mjs",
+    "build": "node scripts/build.mjs",
+    "check": "node --check netlify/functions/api.mjs && node --check scripts/dev.mjs && node --check web/app.js && node --check web/auth.js"
+  },
   "dependencies": { "@supabase/supabase-js": "2.119.2" },
   "devDependencies": { "esbuild": "0.28.2" }
 }
