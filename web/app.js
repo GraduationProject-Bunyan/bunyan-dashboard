@@ -182,7 +182,7 @@ function renderTasks() {
   ];
   $('tasks-content').innerHTML = `<div class="page-stack"><section class="card">
     <div class="card-header toolbar"><div><h2>مهام الفريق</h2><p class="muted">ابحث عن المهام حسب الحالة أو المسؤول.</p></div>
-    ${state.viewer.admin ? btn('مهمة جديدة', 'new-task', { style: 'primary', glyph: 'plus' }) : ''}</div>
+    ${state.viewer.admin ? `<div class="cluster">${repoUrl() ? btn('استيراد من GitHub', 'import-github', { style: 'outline', glyph: 'github' }) : ''}${btn('مهمة جديدة', 'new-task', { style: 'primary', glyph: 'plus' })}</div>` : ''}</div>
     <div class="card-body"><div class="filters">
     <label class="field"><span>البحث</span><input id="task-search" type="search" value="${escapeText(taskFilter.search)}" placeholder="ابحث بعنوان المهمة أو الخطوة التالية"></label>
     <label class="field"><span>الحالة</span><select id="task-status">${options(filters, taskFilter.status)}</select></label>
@@ -274,7 +274,7 @@ function renderGithub() {
     ${repository ? `<a class="btn btn-outline" href="${repository}" target="_blank" rel="noopener noreferrer">${icon('github')} فتح المستودع</a>` : ''}</div>
     <div class="card-body"><p><strong>المستودع</strong> <bdi>${escapeText(state.settings.repo || 'غير مضبوط')}</bdi></p>
     <p><strong>آخر مزامنة ناجحة</strong> ${lastSync ? `<time datetime="${escapeText(lastSync)}">${dateTimeFormat.format(new Date(lastSync))}</time>` : 'لم تُجرَ مزامنة بعد'}</p>
-    ${state.viewer.admin ? `<div class="cluster">${btn('إعداد المستودع', 'edit-repo', { style: 'outline', glyph: 'edit' })}${repository ? btn('مزامنة الآن', 'sync-github', { style: 'primary', glyph: 'refresh' }) : ''}</div>
+    ${state.viewer.admin ? `<div class="cluster">${btn('إعداد المستودع', 'edit-repo', { style: 'outline', glyph: 'edit' })}${repository ? btn('استيراد Issues والأعضاء', 'import-github', { style: 'outline', glyph: 'github' }) : ''}${repository ? btn('مزامنة الحالات', 'sync-github', { style: 'primary', glyph: 'refresh' }) : ''}</div>
     <p class="muted">تقرأ المزامنة حالة المهام المرتبطة بهذا المستودع. ${state.settings.privateSyncConfigured ? 'تم إعداد رمز الوصول إلى المستودع الخاص.' : 'للمستودع الخاص، اضبط سرًا باسم <bdi>GITHUB_TOKEN</bdi> في متغيرات البيئة في Netlify بصلاحيات قراءة Issues وPull requests لذلك المستودع.'}</p>` : ''}
     </div></section></div>`;
 }
@@ -674,6 +674,7 @@ function handleAction(action, id, button) {
     case 'next-week': if (weekOffset < 0) weekOffset += 1; renderWeekly(); break;
     case 'edit-repo': if (state.viewer.admin) openRepoForm(); break;
     case 'sync-github': if (state.viewer.admin) mutate({ action: 'syncGitHub' }, 'تمت مزامنة GitHub.', button, null, false); break;
+    case 'import-github': if (state.viewer.admin) mutate({ action: 'importGitHub' }, 'تم استيراد المهام والأعضاء من GitHub ومزامنة الحالات.', button, null, false); break;
     case 'close-editor': $('editor').close(); break;
     case 'delete-task': case 'delete-member': case 'delete-update': deletion(action, id, button); break;
   }

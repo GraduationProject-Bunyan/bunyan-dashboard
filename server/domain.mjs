@@ -1,11 +1,60 @@
 const assets = {};
 
+const DEFAULT_REPO = 'GraduationProject-Bunyan/Bunyan';
+
 const empty = {
-  tasks: [],
-  members: [],
+  tasks: [
+    {
+      id: 'task-gh-1',
+      title: 'Backend',
+      assigneeId: 'member-mohammed',
+      status: 'doing',
+      priority: 'high',
+      githubUrl: 'https://github.com/GraduationProject-Bunyan/Bunyan/issues/1',
+      dueDate: '',
+      nextStep: 'يقوم بالإشراف ومراجعة الأكواد وعمله Backend',
+      blocker: '',
+      createdAt: '2026-11-07T21:52:02Z',
+      completedAt: '',
+      githubState: 'open',
+    },
+    {
+      id: 'task-gh-3',
+      title: 'Front-end',
+      assigneeId: 'member-ali',
+      status: 'todo',
+      priority: 'high',
+      githubUrl: 'https://github.com/GraduationProject-Bunyan/Bunyan/issues/3',
+      dueDate: '',
+      nextStep: 'تصميم الواجهات الأمامية وتنسيق الواجهات والخطوط والألوان',
+      blocker: '',
+      createdAt: '2026-11-07T21:56:06Z',
+      completedAt: '',
+      githubState: 'open',
+    },
+    {
+      id: 'task-gh-4',
+      title: 'DataBase',
+      assigneeId: 'member-ahmed',
+      status: 'todo',
+      priority: 'high',
+      githubUrl: 'https://github.com/GraduationProject-Bunyan/Bunyan/issues/4',
+      dueDate: '',
+      nextStep: 'تكوين قاعدة البيانات الخاصة بنظام بُنيان كاملاً',
+      blocker: '',
+      createdAt: '2026-11-10T01:53:35Z',
+      completedAt: '',
+      githubState: 'open',
+    },
+  ],
+  members: [
+    { id: 'member-mohammed', name: 'محمد (Backend)', email: '', github: 'engmalsayedit-rgb', phone: '', archived: false },
+    { id: 'member-ali', name: 'علي (Front-end)', email: '', github: 'Ali778673009', phone: '', archived: false },
+    { id: 'member-ahmed', name: 'أحمد عبيد (DataBase)', email: '', github: 'ahmedobeed339-cmyk', phone: '', archived: false },
+  ],
   updates: [],
   dispatches: [],
-  settings: { repo: '', lastSync: '' },
+  settings: { repo: DEFAULT_REPO, lastSync: '' },
 };
 const priorities = ['high', 'medium', 'low'];
 const statuses = ['todo', 'doing', 'review', 'done'];
@@ -301,6 +350,70 @@ async function syncGitHub(data, env) {
   }
 }
 
+async function importGitHub(data, env) {
+  const { repo } = data.settings;
+  if (!repo) throw new RequestError('أدخل اسم مستودع GitHub واحفظه أولًا.');
+  try {
+    const result = await githubRequest(repo + '/issues', env, '?state=open&sort=created&direction=asc&per_page=100');
+    if (!result.ok) throw new Error('issues');
+    const items = await result.json();
+
+    const ensureMemberByGithub = (login) => {
+      if (!login || typeof login !== 'string') return '';
+      const clean = login.trim().replace(/^@/, '');
+      if (!/^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i.test(clean)) return '';
+      if (clean.toLowerCase() === repo.split('/')[0].toLowerCase()) return '';
+      let existing = data.members.find(m => m.github && m.github.toLowerCase() === clean.toLowerCase());
+      if (!existing) {
+        existing = { id: crypto.randomUUID(), name: clean, email: '', github: clean, phone: '', archived: false };
+        data.members.push(existing);
+      } else if (existing.archived) {
+        existing.archived = false;
+      }
+      return existing.id;
+    };
+
+    for (const item of items) {
+      if (item.pull_request) continue;
+      const issueUrl = typeof item.html_url === 'string' && githubLinkFormat.test(item.html_url) ? item.html_url : '';
+      if (!issueUrl) continue;
+      const assigneeLogin = item.assignee?.login || item.assignees?.[0]?.login || '';
+      const memberId = ensureMemberByGithub(assigneeLogin);
+
+      const existingTask = data.tasks.find(task => {
+        const link = githubLinkFormat.exec(task.githubUrl);
+        return link && link[1].toLowerCase() === repo.toLowerCase() && link[2].toLowerCase() === 'issues' && link[3] === String(item.number);
+      });
+
+      if (existingTask) {
+        existingTask.githubState = item.state || 'open';
+        if (!existingTask.assigneeId && memberId) existingTask.assigneeId = memberId;
+      } else {
+        const title = String(item.title || '').trim().slice(0, 160) || ('Issue #' + item.number);
+        const nextStep = String(item.body || '').replace(/\r\n/g, '\n').trim().slice(0, 600);
+        data.tasks.push({
+          id: crypto.randomUUID(),
+          title,
+          assigneeId: memberId,
+          status: 'todo',
+          priority: 'medium',
+          githubUrl: issueUrl,
+          dueDate: '',
+          nextStep,
+          blocker: '',
+          createdAt: item.created_at || new Date().toISOString(),
+          completedAt: '',
+          githubState: item.state || 'open',
+        });
+      }
+    }
+  } catch (error) {
+    if (error instanceof RequestError) throw error;
+    throw new RequestError('تعذّر استيراد المهام من GitHub. تحقق من اسم المستودع وصلاحية الوصول ثم أعد المحاولة.', 502);
+  }
+  await syncGitHub(data, env);
+}
+
 function requireId(id) {
   if (typeof id !== 'string' || !id) throw new RequestError('اختر عنصرًا صالحًا.');
   return id;
@@ -356,6 +469,9 @@ async function perform(data, viewer, command, env) {
     case 'syncGitHub':
       await syncGitHub(data, env);
       return;
+    case 'importGitHub':
+      await importGitHub(data, env);
+      return;
     default:
       throw new RequestError('الإجراء غير معروف.');
   }
@@ -385,7 +501,7 @@ async function api(request, env, url) {
   if (!command || typeof command !== 'object' || typeof command.action !== 'string') {
     throw new RequestError('صيغة الطلب غير صالحة.');
   }
-  const tries = command.action === 'syncGitHub' ? 1 : 4;
+  const tries = ['syncGitHub', 'importGitHub'].includes(command.action) ? 1 : 4;
   for (let attempt = 0; attempt < tries; attempt += 1) {
     const { data, revision } = await readDashboard(db);
     const viewer = authorize(data, user);
