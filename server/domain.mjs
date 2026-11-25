@@ -1,0 +1,428 @@
+const assets = {};
+
+const empty = {
+  tasks: [],
+  members: [],
+  updates: [],
+  dispatches: [],
+  settings: { repo: '', lastSync: '' },
+};
+const priorities = ['high', 'medium', 'low'];
+const statuses = ['todo', 'doing', 'review', 'done'];
+const repoFormat = /^[a-z\d][a-z\d-]{0,38}\/[a-z\d_.-]{1,100}$/i;
+const githubLinkFormat = /^https:\/\/github\.com\/([a-z\d][a-z\d-]{0,38}\/[a-z\d_.-]{1,100})\/(issues|pull)\/([1-9]\d{0,12})\/?(?:[?#][^\s]*)?$/i;
+const todayInAden = () => new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Aden', year: 'numeric', month: '2-digit', day: '2-digit',
+}).format(new Date());
+
+class RequestError extends Error {
+  constructor(message, status = 400) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function text(value, limit) {
+  if (typeof value !== 'string') return '';
+  const result = value.trim();
+  if (result.length > limit) throw new RequestError('أحد الحقول أطول من الحد المسموح.');
+  return result;
+}
+
+function date(value) {
+  const result = text(value, 10);
+  if (!result) return '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(result)) throw new RequestError('أدخل تاريخًا صالحًا.');
+  const parsed = new Date(result + 'T00:00:00Z');
+  if (!Number.isFinite(+parsed) || parsed.toISOString().slice(0, 10) !== result) {
+    throw new RequestError('أدخل تاريخًا صالحًا.');
+  }
+  return result;
+}
+
+function identity(request, env) {
+  const id = request.headers.get('oai-authenticated-user-id');
+  const email = request.headers.get('oai-authenticated-user-email')?.trim().toLowerCase();
+  if (!id || !email) throw new RequestError('سجّل الدخول إلى بُنيان.', 401);
+  let name = request.headers.get('oai-authenticated-user-full-name');
+  if (name && request.headers.get('oai-authenticated-user-full-name-encoding') === 'percent-encoded-utf8') {
+    try { name = decodeURIComponent(name); } catch { name = ''; }
+  }
+  if (!env.BUNYAN_ADMIN_EMAIL) throw new RequestError('لم يتم تعيين مدير اللوحة بعد.', 503);
+  return { email, name: name || email, admin: email === env.BUNYAN_ADMIN_EMAIL.trim().toLowerCase() };
+}
+
+function authorize(data, user) {
+  const member = data.members.find(item => !item.archived && item.email === user.email);
+  if (!user.admin && !member) {
+    throw new RequestError('اطلب من مدير اللوحة إضافتك في تبويب الفريق ببريد حسابك المسجّل.', 403);
+  }
+  return { ...user, name: member?.name || user.name, memberId: member?.id || '' };
+}
+
+function responseState(data, viewer, env) {
+  return {
+    ...data, viewer,
+    members: viewer.admin ? data.members : data.members.map(member => ({
+      ...member,
+      email: member.id === viewer.memberId ? member.email : '',
+      phone: member.id === viewer.memberId ? member.phone || '' : '',
+    })),
+    dispatches: viewer.admin ? data.dispatches : data.dispatches
+      .filter(item => item.recipients.some(recipient => recipient.memberId === viewer.memberId))
+      .map(item => ({
+        ...item,
+        recipients: item.recipients.filter(recipient => recipient.memberId === viewer.memberId),
+      })),
+    settings: { ...data.settings, privateSyncConfigured: Boolean(env.GITHUB_TOKEN) },
+  };
+}
+
+async function readDashboard(db) {
+  let row = await db.prepare('SELECT revision, data FROM dashboard WHERE id = 1').first();
+  if (!row) {
+    await db.prepare('INSERT OR IGNORE INTO dashboard (id, revision, data) VALUES (1, 0, ?)')
+      .bind(JSON.stringify(empty)).run();
+    row = await db.prepare('SELECT revision, data FROM dashboard WHERE id = 1').first();
+  }
+  const data = JSON.parse(row.data);
+  data.dispatches ??= [];
+  return { revision: row.revision, data };
+}
+
+function getExisting(list, id) {
+  if (!id) return null;
+  const item = list.find(entry => entry.id === id);
+  if (!item) throw new RequestError('هذا العنصر لم يعد موجودًا.', 404);
+  return item;
+}
+
+function put(list, item) {
+  const index = list.findIndex(entry => entry.id === item.id);
+  if (index === -1) list.push(item);
+  else list[index] = item;
+}
+
+function form(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new RequestError('أكمل الحقول المطلوبة.');
+  }
+  return value;
+}
+
+function saveTask(data, input = {}) {
+  const prior = getExisting(data.tasks, input.id);
+  const title = text(input.title, 160);
+  const assigneeId = text(input.assigneeId, 40);
+  const status = input.status || 'todo';
+  const priority = input.priority || 'medium';
+  const githubUrl = text(input.githubUrl, 380);
+  if (!title) throw new RequestError('اكتب عنوان المهمة.');
+  if (!statuses.includes(status) || !priorities.includes(priority)) {
+    throw new RequestError('اختر حالة وأولوية صالحتين.');
+  }
+  if (assigneeId) {
+    const assignee = getExisting(data.members, assigneeId);
+    if (assignee.archived && prior?.assigneeId !== assigneeId) {
+      throw new RequestError('اختر عضوًا نشطًا لإسناد المهمة.');
+    }
+  }
+  if (githubUrl && !githubLinkFormat.test(githubUrl)) {
+    throw new RequestError('أدخل رابط Issue أو Pull Request من github.com.');
+  }
+  const task = {
+    id: prior?.id || crypto.randomUUID(),
+    title, assigneeId, status, priority, githubUrl,
+    dueDate: date(input.dueDate),
+    nextStep: text(input.nextStep, 600),
+    blocker: status === 'done' ? '' : text(input.blocker, 600),
+    createdAt: prior?.createdAt || new Date().toISOString(),
+    completedAt: status === 'done' ? prior?.completedAt || todayInAden() : '',
+    githubState: prior?.githubUrl === githubUrl ? prior.githubState : '',
+  };
+  put(data.tasks, task);
+}
+
+function saveMember(data, input = {}) {
+  const prior = getExisting(data.members, input.id);
+  const name = text(input.name, 100);
+  const email = text(input.email, 254).toLowerCase();
+  const github = text(input.github, 40).replace(/^@/, '');
+  const phone = input.phone === undefined ? prior?.phone || '' : whatsappPhone(input.phone);
+  if (!name) throw new RequestError('اكتب اسم العضو.');
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new RequestError('أدخل بريدًا إلكترونيًا صالحًا.');
+  }
+  if (github && !/^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i.test(github)) {
+    throw new RequestError('أدخل اسم المستخدم في GitHub.');
+  }
+  if (email && data.members.some(item => item.id !== prior?.id && item.email === email)) {
+    throw new RequestError('هذا البريد مضاف بالفعل إلى الفريق.');
+  }
+  put(data.members, {
+    id: prior?.id || crypto.randomUUID(), name, email, github, phone,
+    archived: typeof input.archived === 'boolean' ? input.archived : Boolean(prior?.archived),
+  });
+}
+
+function whatsappPhone(value) {
+  const phone = text(value, 40)
+    .replace(/[٠-٩]/g, digit => String(digit.charCodeAt(0) - 1632))
+    .replace(/[۰-۹]/g, digit => String(digit.charCodeAt(0) - 1776))
+    .replace(/[\s()+-]/g, '').replace(/^00/, '');
+  if (phone && !/^[1-9]\d{6,14}$/.test(phone)) {
+    throw new RequestError('أدخل رقم واتساب مع رمز الدولة، مثل +967777123456.');
+  }
+  return phone;
+}
+
+function sendTask(data, viewer, command) {
+  const requestId = text(command.requestId, 36);
+  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requestId)) {
+    throw new RequestError('أعد فتح نافذة الإرسال ثم حاول مجددًا.');
+  }
+  const taskId = requireId(command.taskId);
+  const target = text(command.target, 40);
+  const message = text(command.message, 1000);
+  const prior = data.dispatches.find(item => item.id === requestId);
+  if (prior) {
+    if (prior.taskId !== taskId || prior.target !== target || prior.message !== message) {
+      throw new RequestError('تم استخدام هذا الإرسال. افتح نافذة إرسال جديدة.', 409);
+    }
+    return;
+  }
+  const task = getExisting(data.tasks, taskId);
+  const members = data.members.filter(member => !member.archived &&
+    (target === 'all' || member.id === target));
+  if (!members.length) {
+    throw new RequestError('اختر عضوًا نشطًا أو أضف أعضاء إلى الفريق أولًا.');
+  }
+  data.dispatches.push({
+    id: requestId, taskId, taskTitle: task.title, target, message,
+    senderName: viewer.name,
+    createdAt: new Date().toISOString(),
+    recipients: members.map(member => ({ memberId: member.id, readAt: '' })),
+  });
+}
+
+function readDispatch(data, viewer, id) {
+  const dispatch = getExisting(data.dispatches, requireId(id));
+  const receipt = dispatch.recipients.find(item => item.memberId === viewer.memberId);
+  if (!receipt) throw new RequestError('يمكنك تحديد رسائلك الواردة كمقروءة فقط.', 403);
+  receipt.readAt ||= new Date().toISOString();
+}
+
+function saveUpdate(data, viewer, input = {}) {
+  const prior = getExisting(data.updates, input.id);
+  const memberId = viewer.admin ? text(input.memberId, 40) : viewer.memberId;
+  const member = getExisting(data.members, memberId);
+  if (!member || (member.archived && prior?.memberId !== memberId)) {
+    throw new RequestError('اختر عضوًا نشطًا.');
+  }
+  if (!viewer.admin && prior && prior.memberId !== memberId) {
+    throw new RequestError('يمكنك تعديل تحديثاتك فقط.', 403);
+  }
+  const day = date(input.date) || todayInAden();
+  const done = text(input.done, 1000);
+  const next = text(input.next, 1000);
+  const blocker = text(input.blocker, 1000);
+  if (!done && !next && !blocker) throw new RequestError('اكتب إنجازًا أو خطوة قادمة أو عائقًا.');
+  const sameDay = data.updates.find(item => item.memberId === memberId && item.date === day);
+  if (prior && sameDay && sameDay.id !== prior.id) {
+    throw new RequestError('يوجد تحديث لهذا العضو في هذا اليوم.');
+  }
+  put(data.updates, {
+    id: prior?.id || sameDay?.id || crypto.randomUUID(), memberId, date: day, done, next, blocker,
+  });
+}
+
+async function githubRequest(path, env, query = '') {
+  const headers = {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'BUNYAN-team-dashboard',
+    'X-GitHub-Api-Version': '2022-11-28',
+  };
+  if (env.GITHUB_TOKEN) headers.Authorization = 'Bearer ' + env.GITHUB_TOKEN;
+  return fetch('https://api.github.com/repos/' + path + query, {
+    headers, redirect: 'error', signal: AbortSignal.timeout(8000),
+  });
+}
+
+async function syncGitHub(data, env) {
+  const { repo } = data.settings;
+  if (!repo) throw new RequestError('أدخل اسم مستودع GitHub واحفظه أولًا.');
+  const entries = data.tasks.flatMap(task => {
+    const link = githubLinkFormat.exec(task.githubUrl);
+    return link && link[1].toLowerCase() === repo.toLowerCase() ? [{ task, kind: link[2].toLowerCase(), number: link[3] }] : [];
+  });
+  try {
+    const repository = await githubRequest(repo, env);
+    if (!repository.ok) throw new Error('repo');
+    await repository.body?.cancel();
+    const pending = new Set(entries.map(entry => entry.number));
+    const states = new Map();
+    for (let page = 1; page <= 10 && pending.size > 0; page += 1) {
+      const result = await githubRequest(repo + '/issues', env, '?state=all&sort=updated&direction=desc&per_page=100&page=' + page);
+      if (!result.ok) throw new Error('issues');
+      const items = await result.json();
+      for (const item of items) {
+        const number = String(item.number);
+        if (pending.delete(number)) states.set(number, {
+          kind: item.pull_request ? 'pull' : 'issues',
+          state: item.pull_request?.merged_at ? 'merged' : item.state,
+        });
+      }
+      if (items.length < 100) break;
+    }
+    if (pending.size > 24) {
+      throw new RequestError('تعذرت قراءة عدد كبير من الروابط القديمة. راجع روابط المهام ثم أعد المحاولة.');
+    }
+    const kinds = new Map(entries.map(entry => [entry.number, entry.kind]));
+    for (const number of pending) {
+      const kind = kinds.get(number);
+      const path = kind === 'pull' ? '/pulls/' : '/issues/';
+      const result = await githubRequest(repo + path + number, env);
+      if (result.status === 404) continue;
+      if (!result.ok) throw new Error('item');
+      const item = await result.json();
+      states.set(number, {
+        kind: item.pull_request || kind === 'pull' ? 'pull' : 'issues',
+        state: item.merged ? 'merged' : item.state,
+      });
+    }
+    for (const { task, number, kind } of entries) {
+      const match = states.get(number);
+      task.githubState = match?.kind === kind ? match.state : '';
+    }
+    data.settings.lastSync = new Date().toISOString();
+  } catch (error) {
+    if (error instanceof RequestError) throw error;
+    throw new RequestError('تعذّرت المزامنة. تحقق من اسم المستودع وصلاحية الوصول في GitHub، ثم أعد المحاولة.', 502);
+  }
+}
+
+function requireId(id) {
+  if (typeof id !== 'string' || !id) throw new RequestError('اختر عنصرًا صالحًا.');
+  return id;
+}
+
+async function perform(data, viewer, command, env) {
+  const { action } = command;
+  if (!viewer.admin && !['saveUpdate', 'deleteUpdate', 'readDispatch'].includes(action)) {
+    throw new RequestError('هذا الإجراء متاح لمدير اللوحة.', 403);
+  }
+  switch (action) {
+    case 'sendTask':
+      sendTask(data, viewer, command);
+      return;
+    case 'readDispatch':
+      readDispatch(data, viewer, command.id);
+      return;
+    case 'saveTask':
+      saveTask(data, form(command.task));
+      return;
+    case 'deleteTask': {
+      const task = getExisting(data.tasks, requireId(command.id));
+      data.tasks = data.tasks.filter(item => item.id !== task.id);
+      return;
+    }
+    case 'saveMember':
+      saveMember(data, form(command.member));
+      return;
+    case 'deleteMember':
+      getExisting(data.members, requireId(command.id)).archived = true;
+      return;
+    case 'saveUpdate':
+      saveUpdate(data, viewer, form(command.update));
+      return;
+    case 'deleteUpdate': {
+      const update = getExisting(data.updates, requireId(command.id));
+      if (!viewer.admin && update.memberId !== viewer.memberId) {
+        throw new RequestError('يمكنك حذف تحديثاتك فقط.', 403);
+      }
+      data.updates = data.updates.filter(item => item.id !== update.id);
+      return;
+    }
+    case 'saveRepo': {
+      const repo = text(command.repo, 150);
+      if (repo && !repoFormat.test(repo)) throw new RequestError('اكتب اسم المستودع بصيغة owner/repo.');
+      if (repo.toLowerCase() !== data.settings.repo.toLowerCase()) {
+        data.settings.lastSync = '';
+        for (const task of data.tasks) task.githubState = '';
+      }
+      data.settings.repo = repo;
+      return;
+    }
+    case 'syncGitHub':
+      await syncGitHub(data, env);
+      return;
+    default:
+      throw new RequestError('الإجراء غير معروف.');
+  }
+}
+
+const dataHeaders = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
+
+async function api(request, env, url) {
+  const user = identity(request, env);
+  const db = env.DB;
+  if (!db) throw new RequestError('اتصال قاعدة البيانات غير متاح.', 503);
+  if (request.method === 'GET' && url.pathname === '/api/state') {
+    const { data } = await readDashboard(db);
+    return Response.json(responseState(data, authorize(data, user), env), { headers: dataHeaders });
+  }
+  if (request.method !== 'POST' || url.pathname !== '/api/action') {
+    throw new RequestError('الصفحة غير موجودة.', 404);
+  }
+  if (request.headers.get('Origin') !== url.origin ||
+      !request.headers.get('Content-Type')?.startsWith('application/json')) {
+    throw new RequestError('أرسل الطلب من داخل اللوحة.', 403);
+  }
+  const body = await request.text();
+  if (body.length > 16000) throw new RequestError('الطلب أكبر من الحد المسموح.', 413);
+  let command;
+  try { command = JSON.parse(body); } catch { throw new RequestError('صيغة الطلب غير صالحة.'); }
+  if (!command || typeof command !== 'object' || typeof command.action !== 'string') {
+    throw new RequestError('صيغة الطلب غير صالحة.');
+  }
+  const tries = command.action === 'syncGitHub' ? 1 : 4;
+  for (let attempt = 0; attempt < tries; attempt += 1) {
+    const { data, revision } = await readDashboard(db);
+    const viewer = authorize(data, user);
+    await perform(data, viewer, command, env);
+    const serialized = JSON.stringify(data);
+    if (new TextEncoder().encode(serialized).byteLength > 1400000) {
+      throw new RequestError('بلغت اللوحة حد السجل. احذف بعض السجلات القديمة قبل إضافة عناصر جديدة.', 413);
+    }
+    const result = await db.prepare('UPDATE dashboard SET revision = revision + 1, data = ? WHERE id = 1 AND revision = ?')
+      .bind(serialized, revision).run();
+    if (result.meta.changes === 1) {
+      return Response.json(responseState(data, authorize(data, user), env), { headers: dataHeaders });
+    }
+  }
+  throw new RequestError('حُدّثت اللوحة في الوقت نفسه. أعد المحاولة.', 409);
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname.startsWith('/api/')) {
+      try {
+        return await api(request, env, url);
+      } catch (error) {
+        if (!(error instanceof RequestError)) console.error('BUNYAN API', error);
+        return Response.json({ error: error instanceof RequestError ? error.message : 'تعذّر تحميل البيانات. حاول مرة أخرى.' },
+          { status: error.status || 500, headers: dataHeaders });
+      }
+    }
+    const path = url.pathname === '/' ? '/index.html' : url.pathname;
+    const asset = Object.hasOwn(assets, path) ? assets[path] : null;
+    if (!asset || !['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 404 });
+    return new Response(request.method === 'HEAD' ? null : asset.body, { headers: {
+      'Content-Type': asset.type,
+      'Cache-Control': 'private, no-cache',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+    } });
+  },
+};

@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f7f9">
+  <meta name="description" content="لوحة بُنيان لإدارة مهام الفريق ومتابعة الإنجاز اليومي والأسبوعي.">
+  <title>بُنيان | لوحة متابعة الفريق</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><rect x="14" y="14" width="6.5" height="6.5" rx="1"/></symbol>
+    <symbol id="i-task" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="16" rx="2"/><path d="M9 5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1m-6 8 2 2 4-4"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M7.5 3v4m9-4v4M3.5 10h17m-12 4h1m5 0h1m-7 3h1"/></symbol>
+    <symbol id="i-team" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M15 20H3v-2.2A3.8 3.8 0 0 1 6.8 14h4.4a3.8 3.8 0 0 1 3.8 3.8zM16 5a3 3 0 0 1 0 6m2 3a3.8 3.8 0 0 1 3 3.8V20"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 4v16h16M8 16v-4m4 4V8m4 8v-6m4 6V5"/></symbol>
+    <symbol id="i-github" viewBox="0 0 24 24"><path d="M9 19c-4.3 1.3-4.3-2.2-6-2.6m12 5v-3.3c0-.9.1-1.3-.5-1.9 2.7-.3 5.5-1.3 5.5-6A4.8 4.8 0 0 0 18.7 7 4.5 4.5 0 0 0 18.6 3s-1-.3-3.4 1.3a12 12 0 0 0-6.4 0C6.4 2.7 5.4 3 5.4 3A4.5 4.5 0 0 0 5.3 7 4.8 4.8 0 0 0 4 10.3c0 4.7 2.8 5.7 5.5 6-.6.6-.6 1.2-.5 1.9v3.3"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4 10-9"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 8v4m0 4h.01"/></symbol>
+    <symbol id="i-review" viewBox="0 0 24 24"><path d="M3 12s3-6 9-6 9 6 9 6-3 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.5"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.7" cy="10.7" r="5.7"/><path d="m15 15 4.5 4.5"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M9.5 14.5l5-5m-6 7.7-1 1a3.4 3.4 0 0 1-4.7-4.7l3.2-3.2a3.4 3.4 0 0 1 4.7 0m4.8-3.5 1-1a3.4 3.4 0 0 1 4.7 4.7L18 13.7a3.4 3.4 0 0 1-4.7 0"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 5v5h-5m-11 9v-5h5m10.2-4A7.5 7.5 0 0 0 6 7m-1.2 7A7.5 7.5 0 0 0 18 17"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="m5 16-.8 3.8L8 19l10.5-10.5a2 2 0 0 0-3-3L5 16zM14 7l3 3"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24"><path d="m4 12 2-7h12l2 7v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zm0 0h5l1.5 3h3L15 12h5"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M12 2.5v2m0 15v2M2.5 12h2m15 0h2M5.3 5.3l1.4 1.4m10.6 10.6 1.4 1.4m0-13.4-1.4 1.4M6.7 17.3l-1.4 1.4"/></symbol>
+    <symbol id="i-message" viewBox="0 0 24 24"><path d="M20 15a2 2 0 0 1-2 2h-6l-4.5 3v-3H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2zM8 9h8m-8 4h5"/></symbol>
+  </svg>
+  <a class="skip-link" href="#main">انتقل إلى المحتوى</a>
+  <section id="auth-panel" class="auth-panel" aria-labelledby="login-title">
+    <div class="auth-card">
+      <p class="auth-brand" lang="en">BUNYAN</p>
+      <h1 id="login-title">مساحة عمل الفريق</h1>
+      <p class="muted">سجّل الدخول بحسابك الذي أضافه مدير الفريق.</p>
+      <p id="auth-message" class="auth-message" role="status" aria-live="polite" hidden></p>
+      <form id="login-form" class="auth-form">
+        <label class="field"><span>البريد الإلكتروني</span><input id="login-email" type="email" dir="ltr" autocomplete="username" required></label>
+        <label class="field"><span>كلمة المرور</span><input id="login-password" type="password" dir="ltr" autocomplete="current-password" required></label>
+        <button id="login-submit" class="btn btn-primary" type="submit" disabled>تسجيل الدخول</button>
+        <button id="reset-password" class="btn btn-ghost" type="button" disabled>نسيت كلمة المرور</button>
+      </form>
+      <form id="password-form" class="auth-form" hidden>
+        <label class="field"><span>كلمة المرور الجديدة</span><input id="new-password" type="password" dir="ltr" autocomplete="new-password" minlength="8" required></label>
+        <button id="save-password" class="btn btn-primary" type="submit">حفظ كلمة المرور</button>
+      </form>
+      <p class="muted"><a href="/setup.html" target="_blank" rel="noopener noreferrer">دليل إعداد نسخة Netlify</a></p>
+    </div>
+  </section>
+  <div class="app-shell" hidden>
+    <aside class="sidebar" aria-label="الشريط الجانبي">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div><strong lang="en" dir="ltr">BUNYAN</strong><span>مساحة عمل الفريق</span></div>
+      </div>
+      <nav id="nav" class="navigation" aria-label="التنقل الرئيسي">
+        <p class="nav-heading">مساحة العمل</p>
+        <button type="button" class="nav-link is-active" data-view="overview" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>نظرة عامة</button>
+        <button type="button" class="nav-link" data-view="tasks"><svg class="icon" aria-hidden="true"><use href="#i-task"/></svg>المهام</button>
+        <button type="button" class="nav-link" data-view="inbox"><svg class="icon" aria-hidden="true"><use href="#i-inbox"/></svg>الرسائل <span id="inbox-count" class="inbox-count" aria-label="رسائل غير مقروءة" hidden>0</span></button>
+        <button type="button" class="nav-link" data-view="daily"><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg>التحديثات اليومية</button>
+        <button type="button" class="nav-link" data-view="team"><svg class="icon" aria-hidden="true"><use href="#i-team"/></svg>الفريق</button>
+        <button type="button" class="nav-link" data-view="weekly"><svg class="icon" aria-hidden="true"><use href="#i-chart"/></svg>الملخص الأسبوعي</button>
+        <p class="nav-heading nav-divider">المصادر</p>
+        <button type="button" class="nav-link" data-view="github"><svg class="icon" aria-hidden="true"><use href="#i-github"/></svg>دليل <bdi>GitHub</bdi></button>
+      </nav>
+      <div class="sidebar-foot">
+        <span class="avatar viewer-avatar" aria-hidden="true"><svg class="icon"><use href="#i-team"/></svg></span>
+        <span class="viewer-copy"><strong id="viewer-name">الفريق</strong><small>مشروع بُنيان</small></span>
+      </div>
+    </aside>
+    <main id="main" class="main" tabindex="-1">
+      <header class="topbar">
+        <h1 id="view-title">نظرة عامة</h1>
+        <div class="topbar-actions">
+          <button id="sign-out" type="button" class="btn btn-ghost">خروج</button>
+          <div class="date-chip"><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg><span id="dashboard-date"></span></div>
+          <button id="top-task" type="button" class="btn btn-primary"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>مهمة جديدة</button>
+        </div>
+      </header>
+      <div class="workspace">
+        <section id="view-overview" class="view page-stack" aria-label="نظرة عامة">
+          <header class="project-hero">
+            <div class="hero-copy">
+              <div class="hero-label"><span aria-hidden="true"></span>مشروع بُنيان</div>
+              <h2>لوحة متابعة الفريق</h2>
+              <p>تابع أولويات اليوم، وتقدّم المهام، وما يحتاج إلى مراجعة.</p>
+              <div class="hero-actions">
+                <button id="hero-task" type="button" class="btn btn-primary"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>إضافة مهمة</button>
+                <button id="hero-review" type="button" class="btn btn-hero"><svg class="icon" aria-hidden="true"><use href="#i-review"/></svg>مهام للمراجعة</button>
+              </div>
+            </div>
+            <div class="hero-art" aria-hidden="true"><div class="blueprint-floor"></div><div class="blueprint-block blueprint-a"></div><div class="blueprint-block blueprint-b"></div><div class="blueprint-block blueprint-c"></div><div class="blueprint-measure"></div><div class="blueprint-cross"></div></div>
+          </header>
+          <div id="kpis" class="kpis" aria-label="مؤشرات المهام"><div class="skeleton-card" aria-hidden="true"></div><div class="skeleton-card" aria-hidden="true"></div><div class="skeleton-card" aria-hidden="true"></div><div class="skeleton-card" aria-hidden="true"></div></div>
+          <div class="overview-grid">
+            <section class="card overview-panel" aria-labelledby="priorities-title">
+              <div class="card-header">
+                <div class="panel-title"><span class="panel-icon panel-icon-amber" aria-hidden="true"><svg class="icon"><use href="#i-sun"/></svg></span><div><h2 id="priorities-title">أولويات اليوم</h2><p>المهام التي تحتاج اهتمامك أولًا</p></div></div>
+                <button id="all-tasks-shortcut" type="button" class="btn btn-ghost btn-compact">كل المهام</button>
+              </div>
+              <div id="priorities" class="overview-body" aria-live="polite"><p class="initial-loading">جارٍ تحميل المهام…</p></div>
+            </section>
+            <section class="card overview-panel" aria-labelledby="updates-title">
+              <div class="card-header">
+                <div class="panel-title"><span class="panel-icon panel-icon-blue" aria-hidden="true"><svg class="icon"><use href="#i-message"/></svg></span><div><h2 id="updates-title">آخر التحديثات</h2><p>ما شاركه أعضاء الفريق</p></div></div>
+                <button id="all-updates-shortcut" type="button" class="btn btn-ghost btn-compact">عرض الكل</button>
+              </div>
+              <div id="recent-updates" class="overview-body" aria-live="polite"><p class="initial-loading">جارٍ تحميل التحديثات…</p></div>
+            </section>
+          </div>
+        </section>
+        <section id="view-tasks" class="view page-stack" aria-label="المهام" hidden><div id="tasks-content"></div></section>
+        <section id="view-inbox" class="view page-stack" aria-label="الرسائل والمهام المرسلة" hidden><div id="inbox-content"></div></section>
+        <section id="view-daily" class="view page-stack" aria-label="التحديثات اليومية" hidden><div id="daily-content"></div></section>
+        <section id="view-team" class="view page-stack" aria-label="الفريق" hidden><div id="team-content"></div></section>
+        <section id="view-weekly" class="view page-stack" aria-label="الملخص الأسبوعي" hidden><div id="weekly-content"></div></section>
+        <section id="view-github" class="view page-stack" aria-label="دليل GitHub" hidden>
+          <div id="github-content"></div>
+          <section class="card guide-card" aria-labelledby="github-guide-title">
+            <div class="card-header"><div class="panel-title"><span class="panel-icon panel-icon-blue" aria-hidden="true"><svg class="icon"><use href="#i-github"/></svg></span><div><h2 id="github-guide-title">العمل مع الفريق على GitHub</h2><p>من دعوة الأعضاء إلى دمج العمل في المشروع</p></div></div></div>
+<div class="github-guide" lang="ar" dir="rtl">
+  <p>ابدأ بتعيين المهمة في <bdi>Issue</bdi>. يرفع العضو تعديلاته في فرع مستقل ويفتح طلب دمج <bdi>(Pull Request)</bdi>. تراجع التعديلات ثم تدمجها في الفرع الرئيسي عند اعتمادها.</p>
+
+  <details open>
+    <summary>دعوة أعضاء الفريق وإدارة صلاحياتهم</summary>
+    <ol>
+      <li>اطلب من كل عضو اسم حسابه على <bdi>GitHub</bdi>. افتح مستودع المشروع ثم <bdi>Settings</bdi>، ومن قسم <bdi>Access</bdi> اختر <bdi>Collaborators</bdi> أو <bdi>Collaborators and teams</bdi>.</li>
+      <li>اضغط <bdi>Add people</bdi> وابحث عن اسم الحساب، ثم أرسل الدعوة. يفتح العضو الدعوة ويقبلها حتى يستطيع الوصول إلى المستودع.</li>
+      <li>إذا كان المستودع تابعًا لمؤسسة، يمكنك منح فريق دور <bdi>Write</bdi> ليتمكن من رفع الفروع، وترك دور <bdi>Admin</bdi> لمن يدير إعدادات المستودع. في المستودع الشخصي يحصل المدعوّ بصفة متعاون على صلاحية الكتابة. يمكنك إزالة الوصول من صفحة الصلاحيات نفسها.</li>
+    </ol>
+  </details>
+
+  <details>
+    <summary>إسناد مهمة يومية وطلب تعديل عليها</summary>
+    <ol>
+      <li>افتح <bdi>Issues</bdi> ثم <bdi>New issue</bdi>. اكتب النتيجة المطلوبة، موعد التسليم، وكيف ستعرف أن العمل اكتمل. عيّن العضو من <bdi>Assignees</bdi> وانسخ رابط المهمة إلى لوحة بُنيان. يستطيع العضو رؤيتها في <a href="https://github.com/issues/assigned" target="_blank" rel="noopener noreferrer">المهام المسندة إليه</a> على GitHub.</li>
+      <li>عند تغيير المطلوب، حدّث وصف المهمة واذكر العضو في تعليق باستخدام <bdi><code>@username</code></bdi>. إذا كان قد فتح طلب دمج، فاكتب ملاحظاتك على طلب الدمج أو بجوار السطر المعني في <bdi>Files changed</bdi>.</li>
+      <li>يمكن للعضو مشاركة رابط طلب الدمج في المهمة، وإضافة تحديث قصير يذكر فيه ما أنجزه والخطوة التالية والعائق.</li>
+    </ol>
+  </details>
+
+  <details>
+    <summary>تنزيل المشروع ورفع عمل العضو</summary>
+    <ol>
+      <li>للعمل على المشروع، يستخدم العضو <bdi>GitHub Desktop</bdi> ويختار <bdi>File → Clone repository</bdi> في أول مرة. في المرات التالية يختار فرع <bdi>main</bdi> ثم <bdi>Fetch origin</bdi> و<bdi>Pull origin</bdi> إذا توفرت تحديثات.</li>
+      <li>ينشئ فرعًا من <bdi>Current branch → New branch</bdi>، مثل <bdi><code>fix/login</code></bdi>، ويعدل الملفات المطلوبة. يكتب ملخصًا للتعديل ويضغط <bdi>Commit</bdi> ثم <bdi>Publish branch</bdi> لأول رفع أو <bdi>Push origin</bdi> لرفع تحديثاته.</li>
+      <li>يفتح <bdi>Pull requests → New pull request</bdi> على GitHub، ويختار <bdi>main</bdi> للدمج وفرع عمله للمقارنة. يصف ما غيّره وكيف اختبره، ويضيف مثلًا <bdi><code>Closes #42</code></bdi> إذا كان الطلب يكمل المهمة رقم 42 ويريد إغلاقها عند الدمج في الفرع الافتراضي.</li>
+      <li>لتنزيل نسخة للاطلاع فقط، اختر الفرع المطلوب ثم <bdi>Code → Download ZIP</bdi>. لرفع ملف صغير من المتصفح، اختر <bdi>Add file → Upload files</bdi> على فرع عملك ثم افتح طلب دمج. استخدم الفرع نفسه إذا طلب المراجع تعديلات حتى تظهر تلقائيًا في طلب الدمج المفتوح.</li>
+    </ol>
+  </details>
+
+  <details>
+    <summary>مراجعة التعديلات واعتمادها في المشروع الرئيسي</summary>
+    <ol>
+      <li>افتح طلب الدمج، وتحقق أن الفرع المستهدف هو <bdi>main</bdi> أو الفرع الرئيسي المعتمد في مشروعك. اقرأ الوصف وراجع <bdi>Files changed</bdi> ونتائج الاختبارات في <bdi>Checks</bdi> عند توفرها.</li>
+      <li>من <bdi>Review changes</bdi> اختر <bdi>Request changes</bdi> إذا احتجت تعديلًا، أو <bdi>Approve</bdi> إذا كنت تراجع عمل عضو آخر وكان جاهزًا. يرفع العضو الإصلاح إلى فرعه وتعيد مراجعة الطلب نفسه.</li>
+      <li>بعد اكتمال متطلبات المستودع، اضغط <bdi>Merge pull request</bdi> أو خيار الدمج المتاح ثم أكّد. يجمع GitHub تغييرات الفرع مع الفرع الرئيسي ويحافظ على سجل المشروع. إذا ظهر تعارض، اطلب من العضو حله في فرع العمل قبل الدمج.</li>
+      <li>بعد الدمج، ينتقل الأعضاء إلى <bdi>main</bdi> ويسحبون آخر التغييرات باستخدام <bdi>Pull origin</bdi>. استخدم طلبات الدمج لاعتماد التغييرات ملفًا بملف ومراجعة الفروق قبل إدخالها إلى المشروع الرئيسي.</li>
+    </ol>
+    <p>إذا أردت اشتراط المراجعة قبل الدمج، استخدم إعدادات حماية الفرع الرئيسي في <bdi>Settings → Rules → Rulesets</bdi> أو <bdi>Settings → Branches</bdi> عند توفرها، واختر اشتراط طلب دمج وموافقة مراجع.</p>
+  </details>
+
+  <p><a href="https://docs.github.com/en/get-started/start-your-journey/hello-world" target="_blank" rel="noopener noreferrer">تمرين GitHub الرسمي لإنشاء فرع وفتح طلب دمج</a></p>
+</div>
+          </section>
+        </section>
+      </div>
+    </main>
+  </div>
+  <dialog id="editor" aria-label="محرر لوحة بُنيان"><div id="editor-body"></div></dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <noscript><p class="no-script">فعّل JavaScript لعرض لوحة بُنيان.</p></noscript>
+</body>
+</html>
