@@ -293,7 +293,7 @@ async function githubRequest(path, env, query = '') {
   };
   if (env.GITHUB_TOKEN) headers.Authorization = 'Bearer ' + env.GITHUB_TOKEN;
   return fetch('https://api.github.com/repos/' + path + query, {
-    headers, redirect: 'error', signal: AbortSignal.timeout(8000),
+    headers, redirect: 'error', signal: AbortSignal.timeout(15000),
   });
 }
 
@@ -354,7 +354,7 @@ async function importGitHub(data, env) {
   const { repo } = data.settings;
   if (!repo) throw new RequestError('أدخل اسم مستودع GitHub واحفظه أولًا.');
   try {
-    const result = await githubRequest(repo + '/issues', env, '?state=open&sort=created&direction=asc&per_page=100');
+    const result = await githubRequest(repo + '/issues', env, '?state=all&sort=updated&direction=desc&per_page=100');
     if (!result.ok) throw new Error('issues');
     const items = await result.json();
 
@@ -373,8 +373,13 @@ async function importGitHub(data, env) {
       return existing.id;
     };
 
-    for (const item of items) {
-      if (item.pull_request) continue;
+    const seenStates = new Map();
+    for (const item of [...items].reverse()) {
+      const kind = item.pull_request ? 'pull' : 'issues';
+      const state = item.pull_request?.merged_at ? 'merged' : item.state;
+      seenStates.set(`${kind}:${item.number}`, state);
+
+      if (item.pull_request || item.state !== 'open') continue;
       const issueUrl = typeof item.html_url === 'string' && githubLinkFormat.test(item.html_url) ? item.html_url : '';
       if (!issueUrl) continue;
       const assigneeLogin = item.assignee?.login || item.assignees?.[0]?.login || '';
@@ -386,7 +391,7 @@ async function importGitHub(data, env) {
       });
 
       if (existingTask) {
-        existingTask.githubState = item.state || 'open';
+        existingTask.githubState = state || 'open';
         if (!existingTask.assigneeId && memberId) existingTask.assigneeId = memberId;
       } else {
         const title = String(item.title || '').trim().slice(0, 160) || ('Issue #' + item.number);
@@ -403,15 +408,22 @@ async function importGitHub(data, env) {
           blocker: '',
           createdAt: item.created_at || new Date().toISOString(),
           completedAt: '',
-          githubState: item.state || 'open',
+          githubState: state || 'open',
         });
       }
     }
+
+    for (const task of data.tasks) {
+      const link = githubLinkFormat.exec(task.githubUrl);
+      if (!link || link[1].toLowerCase() !== repo.toLowerCase()) continue;
+      const matched = seenStates.get(`${link[2].toLowerCase()}:${link[3]}`);
+      if (matched) task.githubState = matched;
+    }
+    data.settings.lastSync = new Date().toISOString();
   } catch (error) {
     if (error instanceof RequestError) throw error;
     throw new RequestError('تعذّر استيراد المهام من GitHub. تحقق من اسم المستودع وصلاحية الوصول ثم أعد المحاولة.', 502);
   }
-  await syncGitHub(data, env);
 }
 
 function requireId(id) {
