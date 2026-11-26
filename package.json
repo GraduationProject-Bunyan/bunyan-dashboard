@@ -8,6 +8,7 @@
     "dev": "npm run build && node --env-file-if-exists=.env scripts/dev.mjs",
     "build": "node scripts/build.mjs",
     "reset-password": "node scripts/reset-password.mjs",
+    "push": "git push -u origin main",
     "check": "node --check netlify/functions/api.mjs && node --check scripts/dev.mjs && node --check web/app.js && node --check web/auth.js"
   },
   "dependencies": { "@supabase/supabase-js": "2.119.2" },

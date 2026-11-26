@@ -5,7 +5,8 @@ import { readFile } from 'node:fs/promises';
 import { parseEnv } from 'node:util';
 import { createClient } from '@supabase/supabase-js';
 
-const env = { ...process.env, ...parseEnv(await readFile('.env', 'utf8')) };
+const envFile = new URL('../.env', import.meta.url);
+const env = { ...process.env, ...parseEnv(await readFile(envFile, 'utf8')) };
 const email = (process.argv[2] || env.BUNYAN_ADMIN_EMAIL || '').trim().toLowerCase();
 if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY || !email) {
   console.error('Missing SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, or email.');
