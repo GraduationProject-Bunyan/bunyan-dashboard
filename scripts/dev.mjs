@@ -29,6 +29,8 @@ async function loadRuntimeEnv() {
       merged[key] = '';
     }
   }
+  const dashMatch = /^https:\/\/supabase\.com\/dashboard\/project\/([a-z0-9]+)/i.exec(merged.SUPABASE_URL?.trim() || '');
+  if (dashMatch) merged.SUPABASE_URL = `https://${dashMatch[1]}.supabase.co`;
   return merged;
 }
 
