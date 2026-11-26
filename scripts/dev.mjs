@@ -1,10 +1,36 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { parseEnv } from 'node:util';
 import { extname, join, resolve, sep } from 'node:path';
-import handler from '../netlify/functions/api.mjs';
+import { createApiHandler } from '../netlify/functions/api.mjs';
 
 const port = Number(process.env.PORT || 8888);
 const distDir = join(process.cwd(), 'dist');
+const envPath = join(process.cwd(), '.env');
+
+const placeholders = new Set([
+  'https://YOUR_PROJECT.supabase.co',
+  'YOUR_SUPABASE_ANON_OR_PUBLISHABLE_KEY',
+  'YOUR_SERVER_ONLY_SERVICE_ROLE_OR_SECRET_KEY',
+  'your-admin@example.com',
+]);
+
+async function loadRuntimeEnv() {
+  let fileEnv = {};
+  try {
+    const raw = await readFile(envPath, 'utf8');
+    fileEnv = parseEnv(raw);
+  } catch {
+    // .env does not exist yet
+  }
+  const merged = { ...process.env, ...fileEnv };
+  for (const [key, value] of Object.entries(merged)) {
+    if (typeof value === 'string' && placeholders.has(value.trim())) {
+      merged[key] = '';
+    }
+  }
+  return merged;
+}
 
 const mimeTypes = {
   '.html': 'text/html; charset=utf-8',
@@ -26,6 +52,7 @@ const server = createServer(async (req, res) => {
       for await (const chunk of req) chunks.push(chunk);
       const body = chunks.length && !['GET', 'HEAD'].includes(req.method) ? Buffer.concat(chunks) : undefined;
       const webReq = new Request(url, { method: req.method, headers: req.headers, body });
+      const handler = createApiHandler({ env: await loadRuntimeEnv() });
       const webRes = await handler(webReq);
       res.statusCode = webRes.status;
       webRes.headers.forEach((value, key) => res.setHeader(key, value));

@@ -49,7 +49,7 @@ const empty = {
   ],
   members: [
     { id: 'member-mohammed', name: 'محمد (Backend)', email: '', github: 'engmalsayedit-rgb', phone: '', archived: false },
-    { id: 'member-ali', name: 'علي (Front-end)', email: '', github: 'Ali778673009', phone: '', archived: false },
+    { id: 'member-ali', name: 'علي (Front-end)', email: 'ali777dahem777@gmail.com', github: 'Ali778673009', phone: '', archived: false },
     { id: 'member-ahmed', name: 'أحمد عبيد (DataBase)', email: '', github: 'ahmedobeed339-cmyk', phone: '', archived: false },
   ],
   updates: [],
