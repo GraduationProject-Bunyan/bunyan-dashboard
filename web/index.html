@@ -79,12 +79,14 @@
       <header class="topbar">
         <h1 id="view-title">نظرة عامة</h1>
         <div class="topbar-actions">
+          <div id="local-switcher" class="local-switcher cluster" hidden></div>
           <button id="sign-out" type="button" class="btn btn-ghost">خروج</button>
           <div class="date-chip"><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg><span id="dashboard-date"></span></div>
           <button id="top-task" type="button" class="btn btn-primary"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>مهمة جديدة</button>
         </div>
       </header>
       <div class="workspace">
+        <div id="alert-banner-slot"></div>
         <section id="view-overview" class="view page-stack" aria-label="نظرة عامة">
           <header class="project-hero">
             <div class="hero-copy">
@@ -99,6 +101,7 @@
             <div class="hero-art" aria-hidden="true"><div class="blueprint-floor"></div><div class="blueprint-block blueprint-a"></div><div class="blueprint-block blueprint-b"></div><div class="blueprint-block blueprint-c"></div><div class="blueprint-measure"></div><div class="blueprint-cross"></div></div>
           </header>
           <div id="kpis" class="kpis" aria-label="مؤشرات المهام"><div class="skeleton-card" aria-hidden="true"></div><div class="skeleton-card" aria-hidden="true"></div><div class="skeleton-card" aria-hidden="true"></div><div class="skeleton-card" aria-hidden="true"></div></div>
+          <section id="member-progress-panel" class="card" aria-label="متابعة إنجاز الأعضاء وحسم المهام"></section>
           <div class="overview-grid">
             <section class="card overview-panel" aria-labelledby="priorities-title">
               <div class="card-header">

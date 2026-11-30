@@ -1,13 +1,27 @@
-import { initializeAuth, authenticatedFetch } from './auth.js';
+import { initializeAuth, authenticatedFetch, isLocalMode, getLocalUser, setLocalUser } from './auth.js';
 
 const $ = (id) => document.getElementById(id);
 const views = {
   overview: 'نظرة عامة', tasks: 'المهام', daily: 'التحديثات اليومية',
-  team: 'الفريق', weekly: 'الملخص الأسبوعي', github: 'GitHub', inbox: 'الرسائل والمهام المرسلة',
+  team: 'الفريق', weekly: 'الملخص الأسبوعي', github: 'GitHub', inbox: 'الرسائل والتنبيهات',
 };
 const statuses = {
   todo: ['لم تبدأ', 'todo'], doing: ['قيد التنفيذ', 'progress'],
   review: ['للمراجعة', 'review'], done: ['مكتملة', 'completed'],
+};
+const stages = {
+  stage1: ['المرحلة 1: التخطيط والتجهيز', 25],
+  stage2: ['المرحلة 2: التنفيذ والتطوير', 50],
+  stage3: ['المرحلة 3: المراجعة والاختبار', 75],
+  stage4: ['المرحلة 4: الحسم والاعتماد النهائي', 100],
+};
+const alertLevels = {
+  normal: ['بدون تنبيه تحذيري', ''],
+  stage: ['📌 إشعار مرحلة', 'alert-stage'],
+  warning: ['⚠️ تنبيه تحذيري', 'alert-warning'],
+  urgent: ['🚨 إنذار حسم عاجل', 'alert-urgent'],
+  rework: ['🔄 مطلوبة إعادة عمل', 'alert-rework'],
+  resolved: ['✅ تم الحسم والاعتماد', 'alert-resolved'],
 };
 const priorities = { high: 'عالية', medium: 'متوسطة', low: 'منخفضة' };
 const priorityOrder = { high: 0, medium: 1, low: 2 };
@@ -119,21 +133,45 @@ function sortedUpdates(updates) {
     || memberName(first.memberId).localeCompare(memberName(second.memberId), 'ar'));
 }
 
+function stageLabel(stageKey) {
+  return stages[stageKey]?.[0] || stages.stage1[0];
+}
+
+function alertBadge(level) {
+  if (!level || level === 'normal' || !alertLevels[level]) return '';
+  const [label, cls] = alertLevels[level];
+  return `<span class="alert-badge ${cls}">${escapeText(label)}</span>`;
+}
+
+function taskProgressBar(task) {
+  const pct = Number.isFinite(Number(task.progress)) ? Math.max(0, Math.min(100, Math.round(Number(task.progress)))) : 25;
+  const fillClass = task.status === 'done' || task.alertLevel === 'resolved' ? ' is-done'
+    : task.alertLevel === 'urgent' ? ' is-urgent'
+    : task.alertLevel === 'warning' || task.alertLevel === 'rework' ? ' is-warning' : '';
+  return `<div class="progress-wrap">
+    <div class="progress-head"><span>${escapeText(stageLabel(task.stage))}</span><span>${pct}%</span></div>
+    <div class="progress-track" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><div class="progress-fill${fillClass}" style="width:${pct}%"></div></div>
+  </div>`;
+}
+
 function taskTable(tasks, emptyMarkup) {
   if (!tasks.length) return emptyMarkup;
   return `<div class="table-scroll"><table class="data-table">
-    <thead><tr><th scope="col">المهمة</th><th scope="col">المسؤول</th><th scope="col">الموعد</th><th scope="col">الأولوية</th><th scope="col">الحالة</th>${state.viewer.admin ? '<th scope="col">إرسال</th>' : ''}</tr></thead>
+    <thead><tr><th scope="col">المهمة</th><th scope="col">المسؤول</th><th scope="col">المرحلة والإنجاز</th><th scope="col">الموعد</th><th scope="col">الأولوية</th><th scope="col">الحالة والتنبيه</th><th scope="col">التحكم والحسم</th></tr></thead>
     <tbody>${tasks.map((task) => {
       const member = state.members.find((candidate) => candidate.id === task.assigneeId);
       const [status, statusClass] = statuses[task.status];
+      const canMemberUpdate = !state.viewer.admin && task.assigneeId === state.viewer.memberId;
       return `<tr>
         <td><button type="button" class="task-title task-open" data-action="open-task" data-id="${escapeText(task.id)}">${escapeText(task.title)}</button>
-        ${task.nextStep ? `<small class="task-subtitle task-next">${escapeText(task.nextStep)}</small>` : ''}</td>
+        ${task.nextStep ? `<small class="task-subtitle task-next">${escapeText(task.nextStep)}</small>` : ''}
+        ${task.adminDecision ? `<small class="task-subtitle" style="color:#8c3a14;font-weight:600">قرار الإدارة: ${escapeText(task.adminDecision)}</small>` : ''}</td>
         <td>${member ? `<span class="member-label cluster">${avatar(member.name)} ${escapeText(member.name)}</span>` : '<span class="muted">غير معيّن</span>'}</td>
+        <td>${taskProgressBar(task)}</td>
         <td>${task.dueDate ? `<time datetime="${escapeText(task.dueDate)}">${printDay(task.dueDate)}</time>` : '—'}</td>
         <td><span class="priority priority-${task.priority}">${priorities[task.priority]}</span></td>
-        <td><span class="task-row-badges cluster"><span class="badge badge-${statusClass}">${status}</span>${isOverdue(task) ? '<span class="badge badge-overdue">متأخرة</span>' : ''}${isBlocked(task) ? '<span class="badge badge-blocked">متعثرة</span>' : ''}</span></td>
-        ${state.viewer.admin ? `<td>${btn('إرسال', 'send-task', { id: task.id, style: 'outline', glyph: 'message' })}</td>` : ''}
+        <td><span class="task-row-badges cluster"><span class="badge badge-${statusClass}">${status}</span>${alertBadge(task.alertLevel)}${isOverdue(task) ? '<span class="badge badge-overdue">متأخرة</span>' : ''}${isBlocked(task) ? '<span class="badge badge-blocked">متعثرة</span>' : ''}</span></td>
+        <td><div class="cluster">${state.viewer.admin ? `${btn('حسم / تنبيه', 'adjudicate-task', { id: task.id, style: 'adjudicate', glyph: 'alert' })}${btn('إرسال', 'send-task', { id: task.id, style: 'outline', glyph: 'message' })}` : canMemberUpdate ? btn('تحديث مرحلتي', 'member-progress', { id: task.id, style: 'outline', glyph: 'edit' }) : btn('عرض', 'open-task', { id: task.id, style: 'ghost' })}</div></td>
         </tr>`;
     }).join('')}</tbody></table></div>`;
 }
@@ -148,17 +186,131 @@ function updateCard(update, detailed) {
     </div>${detailed && canEdit ? btn('تعديل', 'edit-update', { id: update.id, style: 'ghost', glyph: 'edit' }) : ''}</article>`;
 }
 
+function renderMemberProgressPanel() {
+  const slot = $('member-progress-panel');
+  if (!slot) return;
+  const members = activeMembers();
+  if (!members.length) {
+    slot.hidden = true;
+    return;
+  }
+  slot.hidden = false;
+  const cards = members.map((member) => {
+    const memberTasks = state.tasks.filter((t) => t.assigneeId === member.id);
+    const avgProgress = memberTasks.length
+      ? Math.round(memberTasks.reduce((sum, t) => sum + (Number(t.progress) || 0), 0) / memberTasks.length)
+      : 0;
+    const resolvedCount = memberTasks.filter((t) => t.status === 'done' || t.alertLevel === 'resolved').length;
+    const warningCount = memberTasks.filter((t) => ['warning', 'urgent', 'rework'].includes(t.alertLevel)).length;
+    const fillClass = avgProgress === 100 ? ' is-done' : warningCount ? ' is-warning' : '';
+    const taskRows = memberTasks.map((task) => {
+      const canMemberUpdate = !state.viewer.admin && task.assigneeId === state.viewer.memberId;
+      return `<div class="member-task-row">
+        <div class="cluster">
+          <button type="button" class="task-title task-open" data-action="open-task" data-id="${escapeText(task.id)}">${escapeText(task.title)}</button>
+          <span class="badge">${escapeText(stageLabel(task.stage))} (${Number(task.progress) || 0}%)</span>
+          ${alertBadge(task.alertLevel)}
+        </div>
+        <div class="cluster">
+          ${state.viewer.admin ? btn('حسم / تنبيه', 'adjudicate-task', { id: task.id, style: 'adjudicate', glyph: 'alert' }) : canMemberUpdate ? btn('تحديث مرحلتي', 'member-progress', { id: task.id, style: 'outline', glyph: 'edit' }) : ''}
+        </div>
+      </div>`;
+    }).join('');
+    return `<article class="member-progress-card">
+      <div class="member-progress-top">
+        <div class="cluster">${avatar(member.name)}<div><strong class="list-title">${escapeText(member.name)}</strong>
+          <div class="cluster" style="margin-top:3px"><span class="badge badge-completed">محسومة: ${resolvedCount}/${memberTasks.length}</span>${warningCount ? `<span class="alert-badge alert-warning">تنبيهات: ${warningCount}</span>` : ''}</div></div></div>
+        ${btn('مهامه', 'member-tasks', { id: member.id, style: 'ghost' })}
+      </div>
+      <div class="progress-wrap">
+        <div class="progress-head"><span>إجمالي نسبة الإنجاز</span><span>${avgProgress}%</span></div>
+        <div class="progress-track"><div class="progress-fill${fillClass}" style="width:${avgProgress}%"></div></div>
+      </div>
+      ${taskRows ? `<div class="member-task-list">${taskRows}</div>` : '<p class="muted" style="font-size:.82rem">لا توجد مهام مسندة حاليًا.</p>'}
+    </article>`;
+  }).join('');
+
+  slot.innerHTML = `<div class="card-header toolbar">
+    <div class="panel-title"><span class="panel-icon panel-icon-amber" aria-hidden="true">${icon('team')}</span>
+      <div><h2>متابعة مراحل إنجاز الأعضاء وحسم المهام</h2><p>تحكّم بنسبة الإنجاز والمرحلة الحالية لكل عضو وأرسل تنبيهات تحذيرية أو قرار الحسم</p></div>
+    </div>
+  </div>
+  <div class="card-body"><div class="member-progress-grid">${cards}</div></div>`;
+}
+
+function renderWarningBanner() {
+  const slot = $('alert-banner-slot');
+  if (!slot || !state) return;
+  const unreadAlerts = inboxItems().filter((item) => {
+    const receipt = item.recipients.find((r) => r.memberId === state.viewer.memberId);
+    return !receipt?.readAt;
+  });
+  const memberWarnTasks = !state.viewer.admin
+    ? state.tasks.filter((t) => t.assigneeId === state.viewer.memberId && ['warning', 'urgent', 'rework', 'stage', 'resolved'].includes(t.alertLevel))
+    : state.tasks.filter((t) => ['warning', 'urgent', 'rework'].includes(t.alertLevel));
+
+  if (!unreadAlerts.length && !memberWarnTasks.length) {
+    slot.innerHTML = '';
+    return;
+  }
+
+  const hasUrgent = unreadAlerts.some((d) => d.alertLevel === 'urgent') || memberWarnTasks.some((t) => t.alertLevel === 'urgent');
+  const rows = [
+    ...unreadAlerts.map((d) => `<div class="warning-banner-item">
+      <div>
+        <div class="cluster"><strong>${escapeText(d.taskTitle)}</strong>${alertBadge(d.alertLevel || 'warning')}${d.stage ? `<span class="badge">${escapeText(stageLabel(d.stage))} (${Number(d.progress) || 0}%)</span>` : ''}</div>
+        ${d.message ? `<p style="margin-top:4px;font-size:.88rem;color:#3d2414">${escapeText(d.message)}</p>` : ''}
+      </div>
+      <div class="cluster">${btn('تأكيد الاستلام وعرض التفاصيل', 'open-dispatch', { id: d.id, style: 'primary' })}</div>
+    </div>`),
+    ...memberWarnTasks.filter((t) => !unreadAlerts.some((d) => d.taskId === t.id)).map((t) => `<div class="warning-banner-item">
+      <div>
+        <div class="cluster"><strong>${escapeText(t.title)}</strong><span class="muted">(${escapeText(memberName(t.assigneeId))})</span>${alertBadge(t.alertLevel)}<span class="badge">${escapeText(stageLabel(t.stage))} (${Number(t.progress) || 0}%)</span></div>
+        ${t.adminDecision ? `<p style="margin-top:4px;font-size:.88rem;color:#3d2414">${escapeText(t.adminDecision)}</p>` : ''}
+      </div>
+      <div class="cluster">${state.viewer.admin ? btn('تحديث الحسم / التنبيه', 'adjudicate-task', { id: t.id, style: 'adjudicate', glyph: 'alert' }) : btn('تحديث مرحلتي', 'member-progress', { id: t.id, style: 'outline', glyph: 'edit' })}</div>
+    </div>`),
+  ].join('');
+
+  slot.innerHTML = `<section class="warning-banner${hasUrgent ? ' is-urgent' : ''}" role="region" aria-label="تنبيهات المراحل والحسم">
+    <div class="warning-banner-head">
+      <div class="warning-banner-title">${icon('alert')}<span>${state.viewer.admin ? 'مهام تحت التنبيه التحذيري ومتابعة الحسم' : 'تنبيهات تحذيرية وإشعارات المراحل الخاصة بمهامك'}</span></div>
+      ${unreadAlerts.length ? `<span class="badge badge-overdue">${unreadAlerts.length} تنبيه غير مقروء</span>` : ''}
+    </div>
+    <div class="warning-banner-list">${rows}</div>
+  </section>`;
+}
+
+function renderLocalSwitcher() {
+  const box = $('local-switcher');
+  if (!box) return;
+  if (!isLocalMode() && !state?.settings?.localMode) {
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  const current = getLocalUser();
+  const list = state?.settings?.localSwitchMembers || activeMembers().map((m) => ({ id: m.id, name: m.name }));
+  const choices = [
+    ['admin', 'المدير (تحكم كامل وحسم المهام)'],
+    ...list.map((m) => [m.id, `معاينة عضو: ${m.name}`]),
+  ];
+  box.innerHTML = `<span class="local-pill" title="يعمل محليًا بدون الحاجة لاتصال الإنترنت">وضع محلي (بدون نت)</span>
+    <select id="local-role-select" class="local-role-select" aria-label="تبديل حساب التحكم والمعاينة">${options(choices, current)}</select>`;
+}
+
 function renderOverview() {
   const today = localDay();
   const [start, end] = weekRange();
   const counts = [
-    ['completed-week', 'completed', 'check', 'مكتملة هذا الأسبوع', state.tasks.filter((task) => completedBetween(task, start, end)).length],
+    ['completed-week', 'completed', 'check', 'مكتملة ومحسومة', state.tasks.filter((task) => task.status === 'done' || completedBetween(task, start, end)).length],
     ['doing', 'progress', 'clock', 'قيد التنفيذ', state.tasks.filter((task) => task.status === 'doing').length],
-    ['overdue', 'overdue', 'alert', 'متأخرة', state.tasks.filter((task) => isOverdue(task, today)).length],
-    ['blocked', 'blocked', 'review', 'متعثرة', state.tasks.filter(isBlocked).length],
+    ['overdue', 'overdue', 'alert', 'تحت التنبيه أو متأخرة', state.tasks.filter((task) => isOverdue(task, today) || ['warning', 'urgent', 'rework'].includes(task.alertLevel)).length],
+    ['blocked', 'blocked', 'review', 'متعثرة أو للمراجعة', state.tasks.filter((task) => isBlocked(task) || task.status === 'review').length],
   ];
   $('kpis').innerHTML = counts.map(([filter, color, glyph, label, count]) => `<button class="kpi-card" type="button" data-action="filter-tasks" data-id="${filter}">
     <span class="kpi-icon kpi-${color}">${icon(glyph)}</span><span class="kpi-value">${count}</span><span class="kpi-label">${label}</span></button>`).join('');
+  renderMemberProgressPanel();
   const todaysTasks = state.tasks.filter((task) => task.status !== 'done'
     && (task.dueDate ? task.dueDate <= today : task.priority === 'high')).sort(compareTasks);
   $('priorities').innerHTML = taskTable(todaysTasks, empty('لا توجد أولويات مستحقة اليوم', 'تظهر هنا المهام المستحقة أو المتأخرة، والمهام عالية الأولوية التي لا موعد لها.', state.viewer.admin ? btn('إضافة مهمة', 'new-task', { style: 'ghost', glyph: 'plus' }) : ''));
@@ -315,7 +467,17 @@ function safeGithubLink(url) {
 }
 
 function taskMessage(task) {
-  const result = [`المهمة: ${task.title}`, `المسؤول: ${memberName(task.assigneeId)}`, `الأولوية: ${priorities[task.priority]}`, `الحالة: ${statuses[task.status][0]}`];
+  const result = [
+    `المهمة: ${task.title}`,
+    `المسؤول: ${memberName(task.assigneeId)}`,
+    `المرحلة الحالية: ${stageLabel(task.stage)} (${Number(task.progress) || 0}%)`,
+    `الأولوية: ${priorities[task.priority]}`,
+    `الحالة: ${statuses[task.status][0]}`,
+  ];
+  if (task.alertLevel && task.alertLevel !== 'normal' && alertLevels[task.alertLevel]) {
+    result.push(`حالة التنبيه/الحسم: ${alertLevels[task.alertLevel][0]}`);
+  }
+  if (task.adminDecision) result.push(`توجيه وقرار الإدارة: ${task.adminDecision}`);
   if (task.dueDate) result.push(`الموعد: ${printDay(task.dueDate)}`);
   if (task.nextStep) result.push(`الخطوة التالية: ${task.nextStep}`);
   if (task.blocker) result.push(`العائق: ${task.blocker}`);
@@ -337,17 +499,22 @@ function openTask(task) {
   const [label, statusClass] = statuses[task.status];
   const github = safeGithubLink(task.githubUrl);
   const newIssue = taskIssueLink(task);
+  const canMemberUpdate = !state.viewer.admin && task.assigneeId === state.viewer.memberId;
   const summary = `<dl class="task-detail-grid">
-    <div><dt>الحالة</dt><dd><span class="badge badge-${statusClass}">${label}</span></dd></div>
+    <div><dt>الحالة والتنبيه</dt><dd><span class="cluster"><span class="badge badge-${statusClass}">${label}</span>${alertBadge(task.alertLevel)}</span></dd></div>
     <div><dt>المسؤول</dt><dd>${escapeText(memberName(task.assigneeId))}</dd></div>
+    <div class="field-wide"><dt>المرحلة ونسبة الإنجاز</dt><dd>${taskProgressBar(task)}</dd></div>
     <div><dt>الأولوية</dt><dd>${priorities[task.priority]}</dd></div>
     <div><dt>الموعد</dt><dd>${printDay(task.dueDate)}</dd></div>
+    ${task.adminDecision ? `<div class="field-wide" style="background:#fff4eb;border:1px solid #f0cbb0"><dt style="color:#8c3a14">قرار الحسم / التنبيه التحذيري للعضو</dt><dd style="font-weight:600;color:#4a1f0b">${escapeText(task.adminDecision)}</dd></div>` : ''}
     <div class="field-wide"><dt>الخطوة التالية</dt><dd>${escapeText(task.nextStep || '—')}</dd></div>
     ${task.blocker ? `<div class="field-wide"><dt>سبب التعثر</dt><dd>${escapeText(task.blocker)}</dd></div>` : ''}
     ${github ? `<div class="field-wide"><dt>GitHub</dt><dd><a href="${escapeText(github)}" target="_blank" rel="noopener noreferrer">${icon('link')} ${new URL(github).pathname.toLowerCase().includes('/pull/') ? 'فتح طلب الدمج' : 'فتح الـ Issue'}</a>${task.githubState ? ` · ${githubStatuses[task.githubState]}` : ''}</dd></div>` : ''}</dl>`;
   openEditor(`${editorHeader(escapeText(task.title))}${summary}<div class="dialog-actions cluster">
-    ${state.viewer.admin ? btn('تعديل المهمة', 'edit-task', { id: task.id, style: 'primary', glyph: 'edit' }) : ''}
-    ${state.viewer.admin ? btn('إرسال المهمة', 'send-task', { id: task.id, style: 'outline', glyph: 'message' }) : ''}
+    ${state.viewer.admin ? btn('حسم المهمة / إرسال تنبيه مرحلة', 'adjudicate-task', { id: task.id, style: 'primary', glyph: 'alert' }) : ''}
+    ${canMemberUpdate ? btn('تحديث مرحلتي ونسبة إنجازي', 'member-progress', { id: task.id, style: 'primary', glyph: 'edit' }) : ''}
+    ${state.viewer.admin ? btn('تعديل المهمة', 'edit-task', { id: task.id, style: 'outline', glyph: 'edit' }) : ''}
+    ${state.viewer.admin ? btn('إرسال رسالة', 'send-task', { id: task.id, style: 'outline', glyph: 'message' }) : ''}
     ${btn('نسخ تفاصيل المهمة', 'copy-task', { id: task.id, style: 'outline' })}
     ${state.viewer.admin && newIssue && !github ? `<a class="btn btn-outline" href="${escapeText(newIssue)}" target="_blank" rel="noopener noreferrer">${icon('github')} إنشاء Issue في GitHub</a>` : ''}</div>`);
 }
@@ -369,11 +536,13 @@ function dispatchCard(dispatch, sent) {
   const read = dispatch.recipients.filter(item => item.readAt).length;
   return `<article class="dispatch-item${unread ? ' is-unread' : ''}">
     <div class="dispatch-main"><div class="cluster"><strong>${escapeText(dispatch.taskTitle)}</strong>
-      ${sent ? `<span class="badge badge-review">${read} / ${dispatch.recipients.length} قرأوا داخل بُنيان</span>` : unread ? '<span class="badge badge-review">جديدة</span>' : '<span class="badge badge-completed">مقروءة</span>'}</div>
+      ${alertBadge(dispatch.alertLevel)}
+      ${dispatch.stage ? `<span class="badge">${escapeText(stageLabel(dispatch.stage))} (${Number(dispatch.progress) || 0}%)</span>` : ''}
+      ${sent ? `<span class="badge badge-review">${read} / ${dispatch.recipients.length} قرأوا داخل بُنيان</span>` : unread ? '<span class="badge badge-overdue">تنبيه جديد</span>' : '<span class="badge badge-completed">تم الاطلاع</span>'}</div>
       <p class="muted">${sent ? dispatch.target === 'all' ? 'إلى الفريق كله' : `إلى ${escapeText(memberName(dispatch.target))}` : `من ${escapeText(dispatch.senderName)}`}
         · <time datetime="${escapeText(dispatch.createdAt)}">${dateTimeFormat.format(new Date(dispatch.createdAt))}</time></p>
       ${dispatch.message ? `<p class="dispatch-message">${escapeText(dispatch.message)}</p>` : ''}</div>
-    ${btn(sent ? 'عرض الإرسال' : 'فتح المهمة', 'open-dispatch', { id: dispatch.id, style: 'outline' })}</article>`;
+    ${btn(sent ? 'عرض الإرسال' : 'فتح التنبيه والمهمة', 'open-dispatch', { id: dispatch.id, style: 'outline' })}</article>`;
 }
 
 function renderInbox() {
@@ -515,17 +684,153 @@ function activeMembers(keepId = '') {
 
 function openTaskForm(task = {}) {
   const people = [['', 'غير معيّن'], ...activeMembers(task.assigneeId).map((member) => [member.id, member.name])];
+  const stageChoices = Object.entries(stages).map(([key, [label]]) => [key, label]);
+  const alertChoices = Object.entries(alertLevels).map(([key, [label]]) => [key, label]);
   const fields = [
     field('عنوان المهمة', 'title', task.title, { required: true, wide: true, limit: 160 }),
     selectField('المسؤول', 'assigneeId', options(people, task.assigneeId)),
     field('الموعد النهائي', 'dueDate', task.dueDate, { type: 'date' }),
     selectField('الأولوية', 'priority', options(Object.entries(priorities), task.priority || 'medium')),
     selectField('الحالة', 'status', options(Object.entries(statuses).map(([key, [label]]) => [key, label]), task.status || 'todo')),
+    selectField('المرحلة الحالية', 'stage', options(stageChoices, task.stage || 'stage1')),
+    field('نسبة الإنجاز (%)', 'progress', String(task.progress ?? 25), { type: 'number', limit: 3 }),
+    selectField('حالة التنبيه / الحسم', 'alertLevel', options(alertChoices, task.alertLevel || 'normal')),
+    field('قرار الإدارة / ملاحظة الحسم للعضو', 'adminDecision', task.adminDecision, { type: 'textarea', wide: true, limit: 800 }),
     field('الخطوة التالية', 'nextStep', task.nextStep, { type: 'textarea', wide: true, limit: 600 }),
     field('سبب التعثر، إن وجد', 'blocker', task.blocker, { type: 'textarea', wide: true, limit: 600 }),
     field('رابط الـ Issue أو طلب الدمج', 'githubUrl', task.githubUrl, { type: 'url', direction: 'ltr', wide: true, placeholder: 'https://github.com/owner/repository/issues/1', limit: 380 }),
   ];
   openForm(task.id ? 'تعديل المهمة' : 'مهمة جديدة', 'task', task.id, fields.join(''), task.id ? 'delete-task' : '');
+}
+
+function buildStageAlertTemplate(task, stageKey, progressVal, alertType) {
+  const member = memberName(task.assigneeId);
+  const sName = stageLabel(stageKey);
+  const pct = Number.isFinite(Number(progressVal)) ? Number(progressVal) : (stages[stageKey]?.[1] || 25);
+  const templates = {
+    warning: `تنبيه تحذيري للعضو (${member}) بخصوص مهمة «${task.title}»: أنت حاليًا في (${sName}) بنسبة إنجاز (${pct}%). يُرجى الإسراع في استكمال المطلوب ورفع التحديث قبل موعد الحسم.`,
+    urgent: `إنذار حسم عاجل للعضو (${member}) بخصوص مهمة «${task.title}»: توقفت المهمة عند (${sName} - ${pct}%). يجب معالجة التأخر ورفع ما تم إنجازه فورًا لتجنب تعثر المشروع.`,
+    stage: `إشعار تحديث مرحلة للعضو (${member}): وصلت مهمتك «${task.title}» إلى (${sName}) بنسبة إنجاز معتمدة (${pct}%). الخطوة المطلوبة للانتقال للمرحلة التالية: ${task.nextStep || 'استكمال التنفيذ والمراجعة'}.`,
+    rework: `قرار مراجعة قبل الحسم للعضو (${member}) في مهمة «${task.title}»: المرحلة الحالية (${sName} - ${pct}%). يلزم إجراء التعديلات المطلوبة وإعادة العرض للحسم.`,
+    resolved: `تم حسم واعتماد مهمة «${task.title}» للعضو (${member}) بنجاح في (${ stages.stage4[0] }) بنسبة إنجاز (100%). شكرًا لإنجازك.`,
+  };
+  return templates[alertType] || templates.warning;
+}
+
+function openAdjudicateTask(task) {
+  if (!task) return;
+  const members = activeMembers();
+  const choices = [['all', 'الفريق كله'], ...members.map((m) => [m.id, m.name])];
+  const target = members.some((m) => m.id === task.assigneeId) ? task.assigneeId : 'all';
+  const currentStage = task.stage || 'stage1';
+  const currentProgress = task.progress ?? stages[currentStage]?.[1] ?? 25;
+  const currentAlert = task.alertLevel && task.alertLevel !== 'normal' ? task.alertLevel : 'warning';
+  const defaultMsg = task.adminDecision || buildStageAlertTemplate(task, currentStage, currentProgress, currentAlert);
+  const stageChoices = Object.entries(stages).map(([key, [label]]) => [key, label]);
+  const alertChoices = [
+    ['warning', '⚠️ تنبيه تحذيري بالمرحلة الحالية'],
+    ['urgent', '🚨 إنذار حسم عاجل (تأخر / توقف)'],
+    ['stage', '📌 إشعار انتقال وتقدم مرحلة'],
+    ['rework', '🔄 طلب تعديل وإعادة عمل قبل الحسم'],
+    ['resolved', '✅ حسم المهمة واعتماد الإنجاز نهائيًا (100%)'],
+  ];
+  const progressChoices = [
+    ['0', '0% — لم يبدأ'],
+    ['25', '25% — المرحلة الأولى (تخطيط وتجهيز)'],
+    ['50', '50% — المرحلة الثانية (نصف التنفيذ)'],
+    ['75', '75% — المرحلة الثالثة (مراجعة واختبار)'],
+    ['90', '90% — شبه مكتمل (بانتظار الحسم)'],
+    ['100', '100% — مكتمل ومحسوم بالكامل'],
+  ];
+  if (!progressChoices.some(([val]) => val === String(currentProgress))) {
+    progressChoices.push([String(currentProgress), `${currentProgress}% — نسبة مخصصة`]);
+  }
+  openEditor(`${editorHeader('حسم المهمة وإرسال تنبيه المرحلة')}
+    <p class="send-task-title">${escapeText(task.title)} — <span class="muted">${escapeText(memberName(task.assigneeId))}</span></p>
+    <form data-form="adjudicate-task">
+      <input type="hidden" name="taskId" value="${escapeText(task.id)}">
+      <input type="hidden" name="requestId" value="${crypto.randomUUID()}">
+      <div class="form-grid">
+        ${selectField('قرار المدير / نوع التنبيه', 'alertLevel', options(alertChoices, currentAlert), true)}
+        ${selectField('المرحلة التي وصل إليها العضو', 'stage', options(stageChoices, currentStage), true)}
+        ${selectField('نسبة الإنجاز المعتمدة', 'progress', options(progressChoices, String(currentProgress)), true)}
+        ${selectField('تحديث حالة المهمة', 'status', options(Object.entries(statuses).map(([k, [l]]) => [k, l]), task.status || 'doing'), true)}
+        ${selectField('إرسال التنبيه إلى', 'target', options(choices, target), true)}
+        ${selectField('طريقة التبليغ', 'channel', options([['inbox', 'تنبيه فوري داخل لوحة بُنيان'], ['both', 'داخل لوحة بُنيان + واتساب']], 'inbox'))}
+        ${field('رسالة التنبيه التحذيري / قرار الحسم (تظهر للعضو في اللوحة وصندوق الوارد)', 'adminDecision', defaultMsg, { type: 'textarea', wide: true, limit: 800, required: true })}
+      </div>
+      <div class="cluster" style="margin-top:8px">
+        ${btn('توليد نص التنبيه تلقائيًا حسب المرحلة المختارة', 'fill-alert-template', { id: task.id, style: 'ghost' })}
+      </div>
+      <p class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions cluster">
+        <button type="submit" class="btn btn-primary">اعتماد القرار وإرسال التنبيه للعضو</button>
+        ${btn('إلغاء', 'close-editor', { style: 'ghost' })}
+      </div>
+    </form>`);
+}
+
+async function submitAdjudicateTask(values, button, form) {
+  if (busy) return;
+  busy = true;
+  button.disabled = true;
+  const errorBox = form.querySelector('.form-error');
+  errorBox.hidden = true;
+  try {
+    state = await request('/api/action', {
+      action: 'adjudicateTask',
+      taskId: values.taskId,
+      alertLevel: values.alertLevel,
+      stage: values.stage,
+      progress: Number(values.progress),
+      status: values.status,
+      target: values.target,
+      adminDecision: values.adminDecision,
+      requestId: values.requestId,
+      sendAlert: true,
+    });
+    render();
+    const dispatch = (state.dispatches || []).find((item) => item.id === values.requestId);
+    if (dispatch && values.channel === 'both') {
+      dispatchDetails(dispatch, true);
+    } else if ($('editor').open) {
+      $('editor').close();
+    }
+    notify('تم اعتماد قرار المرحلة وإرسال التنبيه التحذيري إلى العضو.');
+  } catch (error) {
+    errorBox.textContent = error.message;
+    errorBox.hidden = false;
+  } finally {
+    busy = false;
+    button.disabled = false;
+  }
+}
+
+function openMemberProgressForm(task) {
+  if (!task) return;
+  const stageChoices = [
+    ['stage1', 'المرحلة 1: التخطيط والتجهيز (25%)'],
+    ['stage2', 'المرحلة 2: التنفيذ والتطوير (50%)'],
+    ['stage3', 'المرحلة 3: جاهز للمراجعة والاختبار (75%)'],
+  ];
+  const progressChoices = [
+    ['25', '25% — المرحلة الأولى'],
+    ['50', '50% — منتصف التنفيذ'],
+    ['75', '75% — جاهز للمراجعة'],
+    ['90', '90% — مكتمل وبانتظار حسم المدير'],
+  ];
+  const statusChoices = [
+    ['doing', 'قيد التنفيذ'],
+    ['review', 'جاهزة للمراجعة وحسم المدير'],
+  ];
+  const fields = [
+    selectField('المرحلة التي وصلت إليها', 'stage', options(stageChoices, task.stage === 'stage4' ? 'stage3' : (task.stage || 'stage2')), true),
+    selectField('نسبة إنجازي الحالية', 'progress', options(progressChoices, String(Math.min(90, Number(task.progress) || 50))), true),
+    selectField('طلب الحالة', 'status', options(statusChoices, task.status === 'review' ? 'review' : 'doing'), true),
+    field('ما تم إنجازه والخطوة الحالية', 'nextStep', task.nextStep, { type: 'textarea', wide: true, limit: 600, required: true }),
+    field('هل يواجهك عائق؟ (اتركه فارغًا إن لم يوجد)', 'blocker', task.blocker, { type: 'textarea', wide: true, limit: 600 }),
+  ];
+  openForm(`تحديث مرحلة إنجاز: ${task.title}`, 'member-progress', task.id, fields.join(''));
 }
 
 function openMemberForm(member = {}) {
@@ -619,6 +924,8 @@ function render() {
   viewSection(activeView);
   $('dashboard-date').textContent = longDayFormat.format(new Date());
   if (!state) return;
+  renderLocalSwitcher();
+  renderWarningBanner();
   renderInboxBadge();
   $('viewer-name').textContent = state.viewer.name || state.viewer.email || 'عضو الفريق';
   const renderPage = {
@@ -647,6 +954,18 @@ function handleAction(action, id, button) {
   switch (action) {
     case 'new-task': if (state.viewer.admin) openTaskForm(); break;
     case 'open-task': openTask(task); break;
+    case 'adjudicate-task': if (state.viewer.admin && task) openAdjudicateTask(task); break;
+    case 'member-progress': if (task) openMemberProgressForm(task); break;
+    case 'fill-alert-template': {
+      const form = button?.closest('form');
+      if (form && task) {
+        const st = form.elements.stage?.value || task.stage || 'stage1';
+        const pr = form.elements.progress?.value || task.progress || 25;
+        const al = form.elements.alertLevel?.value || 'warning';
+        form.elements.adminDecision.value = buildStageAlertTemplate(task, st, pr, al);
+      }
+      break;
+    }
     case 'send-task': if (state.viewer.admin && task) openSendTask(task); break;
     case 'open-dispatch': openDispatch(id, button); break;
     case 'refresh-inbox': load(); break;
@@ -733,7 +1052,34 @@ document.addEventListener('input', (event) => {
 });
 
 document.addEventListener('change', (event) => {
-  const { id, value } = event.target;
+  const { id, value, name } = event.target;
+  if (id === 'local-role-select') {
+    setLocalUser(value);
+    load();
+    return;
+  }
+  const adjudicateForm = event.target.closest?.('form[data-form="adjudicate-task"]');
+  if (adjudicateForm && (name === 'stage' || name === 'alertLevel')) {
+    const taskId = adjudicateForm.elements.taskId?.value;
+    const task = state?.tasks.find((t) => t.id === taskId);
+    if (name === 'stage' && stages[value]) {
+      adjudicateForm.elements.progress.value = String(stages[value][1]);
+    }
+    if (name === 'alertLevel' && value === 'resolved') {
+      adjudicateForm.elements.stage.value = 'stage4';
+      adjudicateForm.elements.progress.value = '100';
+      adjudicateForm.elements.status.value = 'done';
+    }
+    if (task) {
+      adjudicateForm.elements.adminDecision.value = buildStageAlertTemplate(
+        task,
+        adjudicateForm.elements.stage.value,
+        adjudicateForm.elements.progress.value,
+        adjudicateForm.elements.alertLevel.value,
+      );
+    }
+    return;
+  }
   if (id === 'task-status') {
     taskFilter.status = value;
     renderTaskResults();
@@ -758,6 +1104,22 @@ document.addEventListener('submit', (event) => {
   if (form.dataset.id) values.id = form.dataset.id;
   if (type === 'send-task') {
     submitTaskSend(values, event.submitter, form);
+    return;
+  }
+  if (type === 'adjudicate-task') {
+    submitAdjudicateTask(values, event.submitter, form);
+    return;
+  }
+  if (type === 'member-progress') {
+    mutate({
+      action: 'updateTaskProgress',
+      taskId: values.id,
+      stage: values.stage,
+      progress: Number(values.progress),
+      status: values.status,
+      nextStep: values.nextStep,
+      blocker: values.blocker,
+    }, 'تم تحديث مرحلة إنجازك وإبلاغ مدير اللوحة.', event.submitter, form);
     return;
   }
   if (type === 'member' && 'archived' in values) values.archived = values.archived === 'yes';

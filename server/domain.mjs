@@ -10,6 +10,11 @@ const empty = {
       assigneeId: 'member-mohammed',
       status: 'doing',
       priority: 'high',
+      stage: 'stage2',
+      progress: 50,
+      alertLevel: 'stage',
+      adminDecision: 'جاري تطوير الواجهة الخلفية وربط قواعد البيانات.',
+      lastAlertAt: '',
       githubUrl: 'https://github.com/GraduationProject-Bunyan/Bunyan/issues/1',
       dueDate: '',
       nextStep: 'يقوم بالإشراف ومراجعة الأكواد وعمله Backend',
@@ -24,6 +29,11 @@ const empty = {
       assigneeId: 'member-ali',
       status: 'todo',
       priority: 'high',
+      stage: 'stage1',
+      progress: 25,
+      alertLevel: 'normal',
+      adminDecision: '',
+      lastAlertAt: '',
       githubUrl: 'https://github.com/GraduationProject-Bunyan/Bunyan/issues/3',
       dueDate: '',
       nextStep: 'تصميم الواجهات الأمامية وتنسيق الواجهات والخطوط والألوان',
@@ -38,6 +48,11 @@ const empty = {
       assigneeId: 'member-ahmed',
       status: 'todo',
       priority: 'high',
+      stage: 'stage1',
+      progress: 25,
+      alertLevel: 'normal',
+      adminDecision: '',
+      lastAlertAt: '',
       githubUrl: 'https://github.com/GraduationProject-Bunyan/Bunyan/issues/4',
       dueDate: '',
       nextStep: 'تكوين قاعدة البيانات الخاصة بنظام بُنيان كاملاً',
@@ -58,6 +73,9 @@ const empty = {
 };
 const priorities = ['high', 'medium', 'low'];
 const statuses = ['todo', 'doing', 'review', 'done'];
+const stages = ['stage1', 'stage2', 'stage3', 'stage4'];
+const alertLevels = ['normal', 'stage', 'warning', 'urgent', 'rework', 'resolved'];
+const defaultStageProgress = { stage1: 25, stage2: 50, stage3: 75, stage4: 100 };
 const repoFormat = /^[a-z\d][a-z\d-]{0,38}\/[a-z\d_.-]{1,100}$/i;
 const githubLinkFormat = /^https:\/\/github\.com\/([a-z\d][a-z\d-]{0,38}\/[a-z\d_.-]{1,100})\/(issues|pull)\/([1-9]\d{0,12})\/?(?:[?#][^\s]*)?$/i;
 const todayInAden = () => new Intl.DateTimeFormat('en-CA', {
@@ -91,18 +109,23 @@ function date(value) {
 
 function identity(request, env) {
   const id = request.headers.get('oai-authenticated-user-id');
-  const email = request.headers.get('oai-authenticated-user-email')?.trim().toLowerCase();
-  if (!id || !email) throw new RequestError('سجّل الدخول إلى بُنيان.', 401);
+  const email = request.headers.get('oai-authenticated-user-email')?.trim().toLowerCase() || '';
+  const forcedMemberId = request.headers.get('oai-authenticated-user-member-id')?.trim() || '';
+  if (!id || (!email && !forcedMemberId)) throw new RequestError('سجّل الدخول إلى بُنيان.', 401);
   let name = request.headers.get('oai-authenticated-user-full-name');
   if (name && request.headers.get('oai-authenticated-user-full-name-encoding') === 'percent-encoded-utf8') {
     try { name = decodeURIComponent(name); } catch { name = ''; }
   }
   if (!env.BUNYAN_ADMIN_EMAIL) throw new RequestError('لم يتم تعيين مدير اللوحة بعد.', 503);
-  return { email, name: name || email, admin: email === env.BUNYAN_ADMIN_EMAIL.trim().toLowerCase() };
+  const admin = !forcedMemberId && email === env.BUNYAN_ADMIN_EMAIL.trim().toLowerCase();
+  return { email, name: name || email, admin, forcedMemberId };
 }
 
 function authorize(data, user) {
-  const member = data.members.find(item => !item.archived && item.email === user.email);
+  const member = data.members.find(item => !item.archived && (
+    (user.forcedMemberId && item.id === user.forcedMemberId) ||
+    (user.email && item.email === user.email)
+  ));
   if (!user.admin && !member) {
     throw new RequestError('اطلب من مدير اللوحة إضافتك في تبويب الفريق ببريد حسابك المسجّل.', 403);
   }
@@ -123,7 +146,30 @@ function responseState(data, viewer, env) {
         ...item,
         recipients: item.recipients.filter(recipient => recipient.memberId === viewer.memberId),
       })),
-    settings: { ...data.settings, privateSyncConfigured: Boolean(env.GITHUB_TOKEN) },
+    settings: {
+      ...data.settings,
+      privateSyncConfigured: Boolean(env.GITHUB_TOKEN),
+      localMode: Boolean(env.LOCAL_MODE),
+      localSwitchMembers: env.LOCAL_MODE ? data.members.filter(m => !m.archived).map(m => ({ id: m.id, name: m.name })) : undefined,
+    },
+  };
+}
+
+function normalizeTask(task) {
+  const defaultStage = task.status === 'done' ? 'stage4' : task.status === 'review' ? 'stage3' : task.status === 'doing' ? 'stage2' : 'stage1';
+  const stage = stages.includes(task.stage) ? task.stage : defaultStage;
+  const rawProgress = Number(task.progress);
+  const progress = task.status === 'done' ? 100
+    : Number.isFinite(rawProgress) && rawProgress >= 0 && rawProgress <= 100 ? Math.round(rawProgress)
+    : defaultStageProgress[stage];
+  const alertLevel = alertLevels.includes(task.alertLevel) ? task.alertLevel : (task.status === 'done' ? 'resolved' : 'normal');
+  return {
+    ...task,
+    stage,
+    progress,
+    alertLevel,
+    adminDecision: typeof task.adminDecision === 'string' ? task.adminDecision : '',
+    lastAlertAt: typeof task.lastAlertAt === 'string' ? task.lastAlertAt : '',
   };
 }
 
@@ -136,6 +182,7 @@ async function readDashboard(db) {
   }
   const data = JSON.parse(row.data);
   data.dispatches ??= [];
+  data.tasks = (data.tasks || []).map(normalizeTask);
   return { revision: row.revision, data };
 }
 
@@ -179,9 +226,20 @@ function saveTask(data, input = {}) {
   if (githubUrl && !githubLinkFormat.test(githubUrl)) {
     throw new RequestError('أدخل رابط Issue أو Pull Request من github.com.');
   }
+  const stage = stages.includes(input.stage) ? input.stage
+    : (status === 'done' ? 'stage4' : prior?.stage || (status === 'review' ? 'stage3' : status === 'doing' ? 'stage2' : 'stage1'));
+  const rawProgress = input.progress !== undefined && input.progress !== '' ? Number(input.progress) : NaN;
+  const progress = status === 'done' ? 100
+    : Number.isFinite(rawProgress) ? Math.max(0, Math.min(100, Math.round(rawProgress)))
+    : (prior?.progress ?? defaultStageProgress[stage]);
+  const alertLevel = alertLevels.includes(input.alertLevel) ? input.alertLevel
+    : (status === 'done' ? 'resolved' : (prior?.alertLevel || 'normal'));
+  const adminDecision = input.adminDecision !== undefined ? text(input.adminDecision, 800) : (prior?.adminDecision || '');
   const task = {
     id: prior?.id || crypto.randomUUID(),
     title, assigneeId, status, priority, githubUrl,
+    stage, progress, alertLevel, adminDecision,
+    lastAlertAt: prior?.lastAlertAt || '',
     dueDate: date(input.dueDate),
     nextStep: text(input.nextStep, 600),
     blocker: status === 'done' ? '' : text(input.blocker, 600),
@@ -252,6 +310,89 @@ function sendTask(data, viewer, command) {
     createdAt: new Date().toISOString(),
     recipients: members.map(member => ({ memberId: member.id, readAt: '' })),
   });
+}
+
+function adjudicateTask(data, viewer, command) {
+  const task = getExisting(data.tasks, requireId(command.taskId));
+  let alertLevel = alertLevels.includes(command.alertLevel) ? command.alertLevel : 'warning';
+  let status = statuses.includes(command.status) ? command.status : task.status;
+  let stage = stages.includes(command.stage) ? command.stage : task.stage || 'stage1';
+  const rawProgress = command.progress !== undefined && command.progress !== '' ? Number(command.progress) : NaN;
+  let progress = Number.isFinite(rawProgress) ? Math.max(0, Math.min(100, Math.round(rawProgress))) : defaultStageProgress[stage];
+
+  if (alertLevel === 'resolved' || status === 'done' || stage === 'stage4') {
+    if (alertLevel === 'resolved') {
+      status = 'done';
+      stage = 'stage4';
+      progress = 100;
+    } else if (status === 'done') {
+      stage = 'stage4';
+      progress = 100;
+      alertLevel = 'resolved';
+    }
+  }
+  if (alertLevel === 'rework' && status === 'done') {
+    status = 'doing';
+    if (stage === 'stage4') stage = 'stage2';
+    if (progress === 100) progress = 50;
+  }
+
+  const adminDecision = text(command.adminDecision, 800);
+  const now = new Date().toISOString();
+  task.stage = stage;
+  task.progress = progress;
+  task.status = status;
+  task.alertLevel = alertLevel;
+  task.adminDecision = adminDecision;
+  task.lastAlertAt = now;
+  task.completedAt = status === 'done' ? (task.completedAt || todayInAden()) : '';
+  if (status === 'done') task.blocker = '';
+
+  if (command.sendAlert !== false) {
+    const target = text(command.target, 40) || task.assigneeId || 'all';
+    const members = data.members.filter(member => !member.archived &&
+      (target === 'all' || member.id === target));
+    if (members.length) {
+      const requestId = text(command.requestId, 36);
+      const dispatchId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requestId) ? requestId : crypto.randomUUID();
+      if (!data.dispatches.some(item => item.id === dispatchId)) {
+        data.dispatches.push({
+          id: dispatchId,
+          taskId: task.id,
+          taskTitle: task.title,
+          target,
+          alertLevel,
+          stage,
+          progress,
+          message: adminDecision,
+          senderName: viewer.name,
+          createdAt: now,
+          recipients: members.map(member => ({ memberId: member.id, readAt: '' })),
+        });
+      }
+    }
+  }
+}
+
+function updateTaskProgress(data, viewer, command) {
+  const task = getExisting(data.tasks, requireId(command.taskId));
+  if (!viewer.admin && task.assigneeId !== viewer.memberId) {
+    throw new RequestError('يمكنك تحديث مرحلة الإنجاز للمهام المسندة إليك فقط.', 403);
+  }
+  const allowedStatuses = viewer.admin ? statuses : ['todo', 'doing', 'review'];
+  const status = allowedStatuses.includes(command.status) ? command.status : (task.status === 'done' && !viewer.admin ? 'review' : task.status);
+  const allowedStages = viewer.admin ? stages : ['stage1', 'stage2', 'stage3'];
+  const stage = allowedStages.includes(command.stage) ? command.stage : (stages.includes(task.stage) ? task.stage : 'stage1');
+  const rawProgress = command.progress !== undefined && command.progress !== '' ? Number(command.progress) : NaN;
+  const maxProgress = viewer.admin ? 100 : 95;
+  const progress = Number.isFinite(rawProgress) ? Math.max(0, Math.min(maxProgress, Math.round(rawProgress))) : defaultStageProgress[stage];
+
+  task.status = status;
+  task.stage = stage;
+  task.progress = status === 'done' ? 100 : progress;
+  if (command.nextStep !== undefined) task.nextStep = text(command.nextStep, 600);
+  if (command.blocker !== undefined) task.blocker = status === 'done' ? '' : text(command.blocker, 600);
+  if (status === 'done') task.completedAt = task.completedAt || todayInAden();
 }
 
 function readDispatch(data, viewer, id) {
@@ -433,12 +574,18 @@ function requireId(id) {
 
 async function perform(data, viewer, command, env) {
   const { action } = command;
-  if (!viewer.admin && !['saveUpdate', 'deleteUpdate', 'readDispatch'].includes(action)) {
+  if (!viewer.admin && !['saveUpdate', 'deleteUpdate', 'readDispatch', 'updateTaskProgress'].includes(action)) {
     throw new RequestError('هذا الإجراء متاح لمدير اللوحة.', 403);
   }
   switch (action) {
     case 'sendTask':
       sendTask(data, viewer, command);
+      return;
+    case 'adjudicateTask':
+      adjudicateTask(data, viewer, command);
+      return;
+    case 'updateTaskProgress':
+      updateTaskProgress(data, viewer, command);
       return;
     case 'readDispatch':
       readDispatch(data, viewer, command.id);
@@ -530,6 +677,8 @@ async function api(request, env, url) {
   }
   throw new RequestError('حُدّثت اللوحة في الوقت نفسه. أعد المحاولة.', 409);
 }
+
+export { empty };
 
 export default {
   async fetch(request, env) {

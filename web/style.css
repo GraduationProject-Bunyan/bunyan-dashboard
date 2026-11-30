@@ -313,3 +313,43 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .auth-card h1 { font-size: 1.55rem; margin-block-end: 8px; }
 .auth-form { display: grid; gap: 18px; margin-block: 24px; }
 .auth-message { border-radius: 10px; padding: 12px; background: var(--accent-soft); color: var(--ink); overflow-wrap: anywhere; margin-block-start: 18px; }
+
+/* Local Offline Mode Switcher */
+.local-pill { display: inline-flex; align-items: center; gap: 6px; padding: .28rem .62rem; border-radius: 999px; background: #e5f4ea; color: #1d633d; border: 1px solid #bfe3cb; font-size: .78rem; font-weight: 700; white-space: nowrap; }
+.local-pill::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #1e824c; }
+.local-role-select { min-height: 36px !important; width: auto !important; padding: .25rem 1.8rem .25rem .6rem !important; font-size: .82rem !important; font-weight: 700 !important; border-color: #c8d5e6 !important; background-color: #f7f9fc !important; }
+
+/* Progress Bar & Stage Badges */
+.progress-wrap { display: grid; gap: 4px; min-width: 135px; }
+.progress-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: .77rem; font-weight: 700; color: #304562; }
+.progress-track { width: 100%; height: 8px; border-radius: 999px; background: #e6ecf4; overflow: hidden; }
+.progress-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #325b9a, #4978bf); transition: width .25s ease; }
+.progress-fill.is-done { background: linear-gradient(90deg, #1e6840, #2ea364); }
+.progress-fill.is-warning { background: linear-gradient(90deg, #b85d19, #e07b2d); }
+.progress-fill.is-urgent { background: linear-gradient(90deg, #9f2d28, #d1413b); }
+
+/* Alert Badges */
+.alert-badge { display: inline-flex; align-items: center; gap: 4px; padding: .18rem .52rem; border-radius: 6px; font-size: .76rem; font-weight: 700; white-space: nowrap; }
+.alert-warning { background: #fff2db; color: #8c470b; border: 1px solid #f3d29b; }
+.alert-urgent { background: #fde8e7; color: #96221e; border: 1px solid #f4b9b6; }
+.alert-rework { background: #f4ebfc; color: #5d358b; border: 1px solid #dac5f4; }
+.alert-stage { background: #e8f0fc; color: #264f8c; border: 1px solid #bfd4f4; }
+.alert-resolved { background: #e4f5ea; color: #1b633c; border: 1px solid #b5e0c4; }
+
+/* Warning Alert Banner */
+.warning-banner { display: grid; gap: 10px; margin-block-end: 17px; padding: 14px 18px; border-radius: 14px; border: 1px solid #f0c29e; background: linear-gradient(135deg, #fff6ed, #fffdf9); box-shadow: 0 4px 16px #8c3f140d; }
+.warning-banner.is-urgent { border-color: #eeaba8; background: linear-gradient(135deg, #fff1f0, #fffafa); }
+.warning-banner-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.warning-banner-title { display: flex; align-items: center; gap: 8px; font-weight: 800; color: #7e2d10; font-size: .96rem; }
+.warning-banner.is-urgent .warning-banner-title { color: #8c1d19; }
+.warning-banner-list { display: grid; gap: 8px; }
+.warning-banner-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 13px; border-radius: 10px; background: #fff; border: 1px solid #ebd9c8; }
+
+/* Member Progress Grid */
+.member-progress-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(285px, 1fr)); gap: 14px; }
+.member-progress-card { display: grid; gap: 11px; padding: 15px 16px; border: 1px solid var(--line); border-radius: 13px; background: #fbfcfe; }
+.member-progress-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.member-task-list { display: grid; gap: 8px; margin-block-start: 2px; border-block-start: 1px solid #eaEEF5; padding-block-start: 9px; }
+.member-task-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: .83rem; }
+.btn-adjudicate { background: #fdf0e6; color: #963c18; border-color: #efc7ab; }
+.btn-adjudicate:hover { background: #fae2cf; color: #782d10; }
